@@ -1,0 +1,477 @@
+"""
+Alur permainan CAHIK:
+    Hari N (siang) -> Voting N -> Malam N (bebas, kemampuan 1x) -> subuh -> Hari N+1 ... -> pemenang
+
+Tanpa pygame, jadi bisa dites sendiri. Cara kerjanya:
+
+  * HOST (pembuat room) adalah "juru acara": hanya dia yang menjalankan jam dan aturan.
+  * Setiap perubahan (dan tiap detik) host menyiarkan SNAPSHOT keadaan ke semua pemain
+    ({"e": "sync", ...}). Pemain lain hanya menerapkan snapshot itu, jadi pemain yang telat
+    bergabung atau pesan yang hilang tidak merusak jalannya game.
+  * Pemain mengirim aksi ke host: {"e": "use"} (kemampuan malam) dan {"e": "vote"} (voting).
+  * Bila host MACET (tab di-background, layar HP mati, koneksi putus) dan snapshot berhenti datang
+    lebih dari HOST_TIMEOUT detik, pemain online berikutnya OTOMATIS mengambil alih jadi host,
+    melanjutkan dari snapshot terakhir. Bila host asli kembali, ia mengalah (lihat "epoch").
+  * UI (play_screen) tidak perlu tahu jaringan: ia membaca properti di sini dan mengambil
+    "efek" sekali-pakai lewat pop_effects().
+
+Semua pengaturan waktu ada di bagian PENGATURAN di bawah.
+"""
+import time
+
+# ======================================================================
+# PENGATURAN WAKTU & ATURAN  (ubah angka di sini)
+# ======================================================================
+DAY_SECONDS = 20          # lama sesi siang (bebas berkeliling). MODE TES = 20. Normal mis. 120.
+VOTE_SECONDS = 20         # lama sesi voting. Normal mis. 45-60.
+COUNTDOWN_FROM = 10       # sisa detik voting saat hitung mundur + peringatan "masuk rumah" muncul
+NIGHT_SECONDS = 60        # lama sesi malam (semua peran bebas beraksi di dalamnya)
+SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
+RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
+HOST_TIMEOUT = 6.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
+MAYOR_VOTE_WEIGHT = 2     # suara Kepala Desa bernilai lebih
+FINAL_VOTE_ALIVE = 3      # sisa pemain hidup (termasuk Cindaku) saat voting terakhir
+
+# Kemampuan per peran (1x per malam, boleh tidak dipakai):
+#   "pick"   = pilih nama dari daftar        "strike" = kejar & serang pemain di dekat
+ABILITIES = {"bodyguard": "pick", "seer": "pick", "hunter": "strike", "cindaku": "strike"}
+STRIKE_RANGE = {"hunter": 80, "cindaku": 56}      # jarak serang (piksel dunia)
+
+
+class GameFlow:
+    def __init__(self, my_uid, host_uid, roles, names, send, clock=time.time, peers=None, rejoin=False):
+        self.me = str(my_uid)
+        self.host = str(host_uid)
+        self.rejoin = bool(rejoin)              # masuk kembali di tengah game: jangan jadi host / mulai ulang
+        self.is_host = self.me == self.host and not self.rejoin
+        self.roles = {str(u): r for u, r in roles.items()}
+        self.names = {str(u): n for u, n in (names or {}).items()}
+        self.send = send
+        self.clock = clock
+        self.peers = peers or (lambda: ())      # uid pemain lain yang sedang online (untuk ambil alih host)
+        self.effects = []
+
+        # ---- keadaan yang dilihat semua pemain (hasil snapshot)
+        self.phase = "wait"             # wait | day | vote | night | over
+        self.cycle = 0
+        self.dead = set()               # SEMUA yang sudah mati (termasuk yang belum diumumkan)
+        self.pub_dead = set()           # yang kematiannya sudah diumumkan
+        self.dawn = None
+        self.uses = {}                  # uid -> hasil pemakaian kemampuan malam ini
+        self.voted = set()              # uid yang sudah memberi suara pada voting ini
+        self.vres = None                # hasil voting terakhir
+        self.win = None                 # {"side": "warga"|"cindaku", "cycle": n} bila game selesai
+        self.epoch = 0                  # naik tiap pergantian host
+        self.cur_host = self.host
+        self._deadline = None
+        self._announced_dead = set()
+        self._seen_dawn = 0
+        self._seen_use = -1
+        self._seen_vres = 0
+        self._seen_over = False
+        self._pending = None            # ("use", cycle, target) / ("vote", cycle, target) menunggu konfirmasi
+        self._last_retry = 0.0
+        self._last_rx = clock()         # kapan snapshot terakhir diterima
+        self._hs = {}                   # data privat host dari snapshot (untuk pengambil alih)
+        self._h = self._fresh_h()
+
+    @staticmethod
+    def _fresh_h():
+        return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": None,
+                "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
+                "dirty": True, "last_sync": 0.0}
+
+    # ------------------------------------------------------------------
+    # info untuk UI
+    # ------------------------------------------------------------------
+    def name(self, uid):
+        """Nama tampilan. Tidak pernah menampilkan id mentah (UUID): bila nama belum diketahui,
+        dipakai 'Pemain' + 4 karakter terakhir id (nama asli menyusul dari posisi pemain)."""
+        n = self.names.get(str(uid))
+        return n if n else "Pemain-" + str(uid)[-4:]
+
+    def alive(self, uid):
+        return str(uid) not in self.dead
+
+    @property
+    def is_night(self):
+        return self.phase == "night"
+
+    @property
+    def started(self):
+        return self.phase != "wait"
+
+    @property
+    def over(self):
+        return self.phase == "over"
+
+    def label(self):
+        """Teks sesi untuk jam: 'Hari ke-2', 'Voting hari ke-2', 'Malam ke-2'."""
+        return {"day": "Hari ke-%d", "vote": "Voting hari ke-%d", "night": "Malam ke-%d"}.get(self.phase, "") % self.cycle \
+            if self.phase in ("day", "vote", "night") else ""
+
+    def time_left(self, now=None):
+        if self.phase not in ("day", "vote", "night") or self._deadline is None:
+            return None
+        return max(0.0, self._deadline - (self.clock() if now is None else now))
+
+    def day_left(self, now=None):
+        return self.time_left(now) if self.phase == "day" else None
+
+    def vote_left(self, now=None):
+        return self.time_left(now) if self.phase == "vote" else None
+
+    def night_left(self, now=None):
+        return self.time_left(now) if self.phase == "night" else None
+
+    def sync_age(self, now=None):
+        """Detik sejak snapshot terakhir diterima (untuk menampilkan 'menunggu host')."""
+        if self.is_host or self.phase in ("wait", "over"):
+            return 0.0
+        return (self.clock() if now is None else now) - self._last_rx
+
+    @property
+    def my_role(self):
+        return self.roles.get(self.me)
+
+    @property
+    def ability(self):
+        """Jenis kemampuan malam peranku: "pick" / "strike" / None."""
+        return ABILITIES.get(self.my_role)
+
+    def can_use(self):
+        return (self.phase == "night" and self.alive(self.me) and self.ability is not None
+                and self.me not in self.uses and not self._pending)
+
+    def used(self):
+        return self.me in self.uses or bool(self._pending)
+
+    def can_vote(self):
+        return self.phase == "vote" and self.alive(self.me) and self.me not in self.voted and not self._pending
+
+    def has_voted(self):
+        return self.me in self.voted or bool(self._pending)
+
+    def vote_list(self):
+        return [(u, self.name(u)) for u in sorted(self.roles, key=lambda x: self.name(x).lower())
+                if u not in self.dead and u != self.me]
+
+    def pick_list(self):
+        """Daftar (uid, nama) untuk kemampuan 'pick'. Yang kematiannya belum diumumkan masih muncul
+        (supaya kematian malam hari tidak bocor)."""
+        out = []
+        for u in sorted(self.roles, key=lambda x: self.name(x).lower()):
+            if u in self.pub_dead:
+                continue
+            if self.my_role == "seer" and u == self.me:
+                continue
+            out.append((u, self.name(u)))
+        return out
+
+    def strike_range(self):
+        return STRIKE_RANGE.get(self.my_role, 0)
+
+    def can_target(self, target_uid):
+        return self._valid_target(self.my_role, self.me, str(target_uid))
+
+    def alive_count(self):
+        return sum(1 for u in self.roles if u not in self.dead)
+
+    def pop_effects(self):
+        out, self.effects = self.effects, []
+        return out
+
+    # ------------------------------------------------------------------
+    # aksi pemain
+    # ------------------------------------------------------------------
+    def begin(self):
+        """Host: mulai hari pertama (dipanggil setelah prolog selesai)."""
+        if not self.is_host:
+            return
+        h = self._h
+        if h["phase"] == "wait":
+            h["phase"], h["cycle"] = "day", 1
+            h["deadline"] = self.clock() + DAY_SECONDS
+            h["dirty"] = True
+
+    def use(self, target_uid):
+        """Pakai kemampuan malam pada `target_uid`. Return (berhasil_dikirim, pesan)."""
+        if not self.can_use():
+            return False, "Kemampuanmu sudah dipakai malam ini." if self.used() else "Belum bisa dipakai."
+        ok, why = self.can_target(target_uid)
+        if not ok:
+            return False, why
+        self._pending = ("use", self.cycle, str(target_uid))
+        self._send_pending()
+        return True, ""
+
+    def vote(self, target_uid):
+        """Beri suara pada `target_uid` ("" = lewati). Return (berhasil_dikirim, pesan)."""
+        if not self.can_vote():
+            return False, "Kamu sudah memberi suara." if self.has_voted() else "Belum waktunya voting."
+        t = str(target_uid)
+        if t and (t not in self.roles or t in self.dead or t == self.me):
+            return False, "Pilihan tidak valid."
+        self._pending = ("vote", self.cycle, t)
+        self._send_pending()
+        return True, ""
+
+    # ------------------------------------------------------------------
+    # dipanggil tiap frame
+    # ------------------------------------------------------------------
+    def update(self, now=None):
+        now = self.clock() if now is None else now
+        if self.is_host:
+            self._host_update(now)
+        elif self.phase not in ("wait", "over") and now - self._last_rx > HOST_TIMEOUT:
+            self._maybe_take_over(now)
+        if self._pending and now - self._last_retry >= RETRY_EVERY:
+            self._last_retry = now
+            kind, cyc, _ = self._pending
+            still = ((kind == "use" and self.phase == "night" and self.me not in self.uses) or
+                     (kind == "vote" and self.phase == "vote" and self.me not in self.voted))
+            if still and self.cycle == cyc:
+                self._send_pending()
+            else:
+                self._pending = None
+
+    def handle_event(self, ev, now=None):
+        """Pesan dari jaringan."""
+        now = self.clock() if now is None else now
+        kind = ev.get("e")
+        if kind == "sync":
+            self._on_sync(ev, now)
+        elif self.is_host and kind in ("use", "vote"):
+            self._host_on_action(ev, now)
+
+    def _send_pending(self):
+        kind, cyc, target = self._pending
+        ev = {"e": kind, "uid": self.me, "cycle": cyc, "target": target}
+        if self.is_host:
+            self._host_on_action(ev, self.clock())
+        else:
+            self.send(ev)
+
+    # ------------------------------------------------------------------
+    # aturan pemilihan target
+    # ------------------------------------------------------------------
+    def _valid_target(self, role, actor, target):
+        if target not in self.roles:
+            return False, "Pemain itu tidak ada."
+        if role in ("hunter", "cindaku") and target in self.dead:
+            return False, "Dia sudah tewas."
+        if role in ("seer", "hunter", "cindaku") and target == actor:
+            return False, "Tidak bisa memilih diri sendiri."
+        if role == "cindaku" and self.roles.get(target) == "cindaku":
+            return False, "Sesama Cindaku tidak boleh saling membunuh."
+        return True, ""
+
+    # ------------------------------------------------------------------
+    # pemenang
+    # ------------------------------------------------------------------
+    def _check_win(self, after_vote=False):
+        alive = [u for u in self.roles if u not in self.dead]
+        c = sum(1 for u in alive if self.roles[u] == "cindaku")
+        if c == 0:
+            return "warga"
+        if c >= len(alive) - c:                 # Cindaku sama banyak / lebih banyak dari warga
+            return "cindaku"
+        if after_vote and len(alive) <= FINAL_VOTE_ALIVE:
+            return "cindaku"                    # voting terakhir gagal menyingkirkan Cindaku
+        return None
+
+    # ------------------------------------------------------------------
+    # HOST: jam & aturan
+    # ------------------------------------------------------------------
+    def _host_update(self, now):
+        h = self._h
+        ph = h["phase"]
+        if ph == "day" and now >= h["deadline"]:
+            h["phase"], h["votes"] = "vote", {}
+            h["deadline"] = now + VOTE_SECONDS
+            h["dirty"] = True
+        elif ph == "vote":
+            alive = [u for u in self.roles if u not in self.dead]
+            if now >= h["deadline"] or all(u in h["votes"] for u in alive):
+                self._h_tally(now)
+        elif ph == "night" and now >= h["deadline"]:
+            self._h_dawn(now)
+        if h["dirty"] or now - h["last_sync"] >= SYNC_EVERY:
+            h["dirty"], h["last_sync"] = False, now
+            snap = self._snapshot(now)
+            self.send(snap)
+            self._on_sync(snap, now, own=True)
+
+    def _h_tally(self, now):
+        h = self._h
+        tally = {}
+        for voter, target in h["votes"].items():
+            if target and voter not in self.dead and target not in self.dead:
+                w = MAYOR_VOTE_WEIGHT if self.roles.get(voter) == "mayor" else 1
+                tally[target] = tally.get(target, 0) + w
+        out = None
+        if tally:
+            top = max(tally.values())
+            winners = [t for t, n in tally.items() if n == top]
+            if len(winners) == 1:
+                out = winners[0]
+        h["vres"] = {"cycle": h["cycle"], "target": out, "tally": tally}
+        if out:
+            self.dead.add(out)
+            self.pub_dead = set(self.dead)
+        win = self._check_win(after_vote=True)
+        if win:
+            self._h_over(win)
+        else:
+            h["phase"], h["uses"], h["protect"], h["night_dead"] = "night", {}, None, []
+            h["deadline"] = now + NIGHT_SECONDS
+        h["dirty"] = True
+
+    def _h_dawn(self, now):
+        h = self._h
+        h["dawn"] = {"cycle": h["cycle"], "dead": list(h["night_dead"])}
+        self.pub_dead = set(self.dead)             # semua kematian resmi diumumkan di subuh
+        h["uses"], h["protect"] = {}, None
+        win = self._check_win()
+        if win:
+            self._h_over(win)
+        else:
+            h["phase"] = "day"
+            h["cycle"] += 1
+            h["deadline"] = now + DAY_SECONDS
+        h["dirty"] = True
+
+    def _h_over(self, side):
+        h = self._h
+        h["phase"], h["deadline"] = "over", None
+        h["win"] = {"side": side, "cycle": h["cycle"]}
+
+    def _host_on_action(self, ev, now):
+        h = self._h
+        if ev.get("cycle") != h["cycle"]:
+            return
+        uid, target = str(ev.get("uid")), str(ev.get("target"))
+        role = self.roles.get(uid)
+        if uid not in self.roles or uid in self.dead:
+            return
+        if ev["e"] == "vote":
+            if h["phase"] != "vote" or uid in h["votes"]:
+                return
+            if target and (target not in self.roles or target in self.dead or target == uid):
+                return
+            h["votes"][uid] = target
+            h["dirty"] = True
+            return
+        # kemampuan malam
+        if h["phase"] != "night" or role not in ABILITIES or uid in h["uses"]:
+            return
+        ok, _ = self._valid_target(role, uid, target)
+        if not ok:
+            return
+        res = {"role": role, "target": target, "ok": True}
+        if role == "bodyguard":
+            h["protect"] = target
+        elif role == "seer":
+            res["trole"] = self.roles.get(target)
+        else:       # hunter / cindaku: serangan langsung
+            if target == h["protect"]:
+                res["ok"] = False
+            else:
+                self.dead.add(target)
+                h["night_dead"].append(target)
+        h["uses"][uid] = res
+        h["dirty"] = True
+
+    def _snapshot(self, now):
+        h = self._h
+        snap = {"e": "sync", "from": self.me, "epoch": self.epoch, "phase": h["phase"], "cycle": h["cycle"],
+                "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "dawn": h["dawn"],
+                "uses": h["uses"], "voted": sorted(h["votes"]), "vres": h["vres"], "win": h["win"],
+                "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
+        if h["deadline"] is not None:
+            snap["left"] = max(0.0, h["deadline"] - now)
+        return snap
+
+    # ------------------------------------------------------------------
+    # PERGANTIAN HOST
+    # ------------------------------------------------------------------
+    def _maybe_take_over(self, now):
+        """Snapshot berhenti datang: pemain online dengan uid terkecil (selain host yang macet) jadi host."""
+        cands = {self.me} | {str(u) for u in self.peers() if str(u) in self.roles}
+        cands.discard(self.cur_host)
+        if not cands or min(cands) != self.me:
+            return
+        self.is_host = True
+        self.epoch += 1
+        self.cur_host = self.me
+        hs = self._hs or {}
+        self._h = self._fresh_h()
+        self._h.update(phase=self.phase, cycle=self.cycle, deadline=self._deadline, uses=dict(self.uses),
+                       protect=hs.get("protect"), night_dead=list(hs.get("night_dead", [])),
+                       votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True)
+        self._last_rx = now
+        self.effects.append(("host_changed", self.me))
+
+    def _on_sync(self, snap, now, own=False):
+        ep, src = int(snap.get("epoch", 0)), str(snap.get("from", self.host))
+        if not own:
+            if ep < self.epoch:
+                return                                   # snapshot dari host lama yang sudah digantikan
+            if self.is_host:
+                if ep == self.epoch and src >= self.me:
+                    return                               # seri: uid lebih kecil menang (aku tetap host)
+                self.is_host = False                     # ada host yang lebih baru -> mengalah
+                self.effects.append(("host_changed", src))
+            self.epoch, self.cur_host = ep, src
+        self._last_rx = now
+        self._apply_sync(snap, now)
+
+    # ------------------------------------------------------------------
+    # SEMUA PEMAIN: menerapkan snapshot -> keadaan + efek UI
+    # ------------------------------------------------------------------
+    def _apply_sync(self, snap, now):
+        old_phase, old_cycle = self.phase, self.cycle
+        self.phase = snap.get("phase", "wait")
+        self.cycle = snap.get("cycle", 0)
+        self.dawn = snap.get("dawn")
+        self.pub_dead = set(snap.get("pub", []))
+        self.uses = dict(snap.get("uses") or {})
+        self.voted = set(snap.get("voted") or [])
+        self.vres = snap.get("vres")
+        self.win = snap.get("win")
+        self._hs = snap.get("hs") or {}
+
+        new_dead = set(snap.get("dead", []))
+        newly = new_dead - self._announced_dead
+        self._announced_dead |= new_dead
+        self.dead = new_dead
+        if newly:
+            self.effects.append(("dead", sorted(newly)))
+
+        left = snap.get("left")
+        self._deadline = None if left is None else now + left
+
+        changed = old_phase != self.phase or old_cycle != self.cycle
+        if self.phase in ("day", "vote", "night") and changed:
+            self.effects.append((self.phase, self.cycle))
+        if self.phase == "day" and self.dawn and self.dawn.get("cycle", 0) > self._seen_dawn:
+            self._seen_dawn = self.dawn["cycle"]
+            self.effects.append(("dawn", self.dawn))
+        if self.vres and self.vres.get("cycle", 0) > self._seen_vres:
+            self._seen_vres = self.vres["cycle"]
+            self.effects.append(("vote_result", self.vres))
+        if self.phase == "over" and self.win and not self._seen_over:
+            self._seen_over = True
+            if self.dawn and self.dawn.get("cycle", 0) > self._seen_dawn:
+                self._seen_dawn = self.dawn["cycle"]
+                self.effects.append(("dawn", self.dawn))
+            self.effects.append(("over", self.win))
+
+        # hasil kemampuan malamku (sekali per malam)
+        mine = self.uses.get(self.me)
+        if mine and self.phase == "night" and self._seen_use < self.cycle:
+            self._seen_use = self.cycle
+            self._pending = None
+            self.effects.append(("use_result", dict(mine)))
+        if self.me in self.voted and self._pending and self._pending[0] == "vote":
+            self._pending = None

@@ -1,0 +1,664 @@
+<html lang="en-us"><script src="{{cookiecutter.cdn}}pythons.js" type=module id="site" data-python="python{{cookiecutter.PYBUILD}}" data-LINES={{cookiecutter.LINES}} data-COLUMNS={{cookiecutter.COLUMNS}} data-os="vtx,snd,gui" async defer>#<!--
+
+print("""
+Loading {{cookiecutter.title}} from {{cookiecutter.archive}}.apk
+    Pygbag Version : {{cookiecutter.version}}
+    Template Version : {{cookiecutter.version}}
+    Python  : {{cookiecutter.PYBUILD}}
+    CDN URL : {{cookiecutter.cdn}}
+    Screen  : {{cookiecutter.width}}x{{cookiecutter.height}}
+    Title   : {{cookiecutter.title}}
+    Folder  : {{cookiecutter.directory}}
+    Authors : {{cookiecutter.authors}}
+    SPDX-License-Identifier: {{cookiecutter.spdx}}
+
+""")
+
+import sys
+import asyncio
+import platform
+import json
+from pathlib import Path
+
+# do not rename
+async def custom_site():
+    import embed
+    platform.document.body.style.background = "#1a1a1a"
+
+    platform.window.transfer.hidden = true
+    platform.window.canvas.style.visibility = "visible"
+
+    bundle = "{{cookiecutter.archive}}"
+
+    # the C or js loader could do that but be explicit.
+    appdir = Path(f"/data/data/{bundle}") # /data/data/{{cookiecutter.archive}}
+    appdir.mkdir()
+
+    # unpack filesystem from compressed archive into work dir
+    if platform.window.location.host.find('.itch.zone')>0:
+        import zipfile
+        async with platform.fopen("{{cookiecutter.archive}}.apk", "rb") as archive:
+            with zipfile.ZipFile(archive) as zip_ref:
+                zip_ref.extractall(appdir.as_posix())
+    else:
+        import tarfile
+        async with platform.fopen("{{cookiecutter.archive}}.tar.gz", "rb") as archive:
+            tar = tarfile.open(fileobj=archive, mode="r:gz")
+            tar.extractall(path=appdir.as_posix(), filter='tar')
+            tar.close()
+
+    # preloader will change to work dir and prepend it to sys.path
+    platform.run_main(PyConfig, loaderhome= appdir / "assets", loadermain=None)
+
+    # wait preloading complete : that includes images and wasm compilation of bundled modules
+    while embed.counter()<0:
+        await asyncio.sleep(.1)
+
+    main = appdir / "assets" / "main.py"
+
+    # CAHIK: Buka status UME langsung agar Chrome tidak macet di infinite loop
+    try:
+        platform.window.MM.UME = True
+    except Exception:
+        pass
+
+    # start async top level machinery if not started and add a console in any case if requested.
+    await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
+
+    __import__(__name__).__file__ = main
+
+    def ui_callback(pkg):
+        platform.window.infobox.innerText = f"Memasang {pkg}..."
+
+    await shell.source(main, callback=ui_callback)
+
+    platform.window.infobox.style.display = "none"
+    platform.window.config.gui_divider = 1
+    platform.window.window_resize()
+    print("cahik.tmpl: done")
+
+    shell.interactive()
+
+asyncio.run( custom_site() )
+
+# BEGIN BLOCK
+#
+# now this is the html part you can (and should) customize
+# It is not mandatory : pygame-script when it reads the first line (also called
+# shebang ) of above code create absolute minimal widget set
+# required for running with default rules
+#
+# do not alter that comment block it is separating python code from html code
+# =============================================================================
+# --></script><head><!--
+//=============================================================================
+//
+//
+//
+//
+//
+//
+//
+//
+
+    {%- if cookiecutter.comment != "" -%}
+{{cookiecutter.comment}}
+    {% endif %}
+
+--><script type="application/javascript">
+// END BLOCK
+
+// this dict is available under PyConfig.config from __main__
+
+config = {
+    xtermjs : "{{cookiecutter.xtermjs}}" ,
+    _sdl2 : "canvas",
+    user_canvas : 1,
+    user_canvas_managed : 1,
+    gui_divider : 1,
+    ume_block : 0,
+    can_close : {{cookiecutter.can_close}},
+    archive : "{{cookiecutter.archive}}",
+    gui_debug : 2,
+    cdn : "{{cookiecutter.cdn}}",
+    autorun : {{cookiecutter.autorun}},
+    PYBUILD : "{{cookiecutter.PYBUILD}}",
+    fb_ar   :  1.77,
+    fb_width : "{{cookiecutter.width}}",
+    fb_height : "{{cookiecutter.height}}"
+}
+
+function show_infobox() {
+    infobox.style.display = "block";
+
+    // Measure box
+    const w = infobox.offsetWidth;
+    const h = infobox.offsetHeight;
+
+    // Center in viewport
+    const left = (window.innerWidth - w) / 2;
+    const top = (window.innerHeight - h) / 2;
+
+    infobox.style.left = left + "px";
+    infobox.style.top = top + "px";
+}
+
+</script>
+
+    <!-- ===== CAHIK: pelacak unduhan untuk bar loading (hanya MEMBACA salinan data, tidak mengubah unduhan) ===== -->
+    <script>
+    (function () {
+        var MIN_BYTES = 200000;                    // abaikan file kecil
+        var st = window.__cahikDl = { reqs: {}, n: 0 };
+
+        function track(id, loaded, total, exact) {
+            var r = st.reqs[id] || (st.reqs[id] = { loaded: 0, total: 0, exact: true, done: false });
+            r.loaded = loaded;
+            if (total) r.total = total;
+            if (!exact) r.exact = false;
+            return r;
+        }
+
+        var origFetch = window.fetch;
+        if (origFetch) {
+            window.fetch = function () {
+                var p = origFetch.apply(this, arguments);
+                p.then(function (resp) {
+                    try {
+                        if (!resp || !resp.ok || !resp.body) return;
+                        var len = parseInt(resp.headers.get('content-length') || '0', 10);
+                        if (!(len >= MIN_BYTES)) return;
+                        var exact = !resp.headers.get('content-encoding');
+                        var id = ++st.n;
+                        track(id, 0, len, exact);
+                        var reader = resp.clone().body.getReader();
+                        var got = 0;
+                        (function pump() {
+                            reader.read().then(function (r) {
+                                if (r.done) { track(id, Math.max(got, len), len, exact).done = true; return; }
+                                got += r.value.length;
+                                track(id, got, len, exact);
+                                pump();
+                            }).catch(function () {});
+                        })();
+                    } catch (e) {}
+                }, function () {});
+                return p;
+            };
+        }
+
+        var origSend = window.XMLHttpRequest && XMLHttpRequest.prototype.send;
+        if (origSend) {
+            XMLHttpRequest.prototype.send = function () {
+                try {
+                    var id = 0;
+                    this.addEventListener('progress', function (e) {
+                        if (e.lengthComputable && e.total >= MIN_BYTES) {
+                            if (!id) id = ++st.n;
+                            track(id, e.loaded, e.total, true);
+                        }
+                    });
+                    this.addEventListener('loadend', function () {
+                        if (id && st.reqs[id]) { st.reqs[id].loaded = st.reqs[id].total; st.reqs[id].done = true; }
+                    });
+                } catch (e) {}
+                return origSend.apply(this, arguments);
+            };
+        }
+
+        // Ringkasan untuk ditampilkan: {pct, label, wait}
+        st.summary = function () {
+            var L = 0, T = 0, raw = 0, exact = true, any = false, open = 0;
+            for (var k in st.reqs) {
+                var r = st.reqs[k];
+                any = true;
+                raw += r.loaded;
+                T += r.total;
+                L += r.exact ? Math.min(r.loaded, r.total) : Math.min(r.loaded, r.total);
+                if (!r.exact) exact = false;
+                if (!r.done) open++;
+            }
+            if (!any || T <= 0) return { pct: 0, label: '', wait: true, active: false };
+            var pct = Math.min(99, Math.floor(L * 100 / T));
+            if (!open) pct = 100;
+            var mb = function (b) { return (b / 1048576).toFixed(1); };
+            var label = exact
+                ? 'Mengunduh game... ' + mb(L) + ' / ' + mb(T) + ' MB (' + pct + '%)'
+                : 'Mengunduh game... ' + pct + '% (' + mb(raw) + ' MB)';
+            return { pct: pct, label: label, wait: false, active: open > 0 };
+        };
+    })();
+    </script>
+    <!-- ===== /CAHIK ===== -->
+
+    <title>{{cookiecutter.title}}</title>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="height=device-height, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
+
+    <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
+
+    <!-- ===== CAHIK: font & style login/signup ===== -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Quicksand:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        #cahik-auth-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: radial-gradient(circle at center, #2a1111 0%, #0a0a0a 100%);
+        }
+    </style>
+    <!-- ===== /CAHIK ===== -->
+
+    <style>
+        /* ===== LAYOUT FULLSCREEN (kompatibel dengan pygbag canvas management) ===== */
+        html {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #0a0a0a;
+        }
+
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #0a0a0a;
+            font-family: arial;
+            /* Pastikan body menjadi positioning context */
+            position: relative;
+        }
+
+        /* Canvas pygame: isi seluruh body, biarkan pygbag yg atur ukurannya */
+        canvas.emscripten {
+            border: 0px none;
+            background-color: #0a0a0a;
+            padding: 0;
+            margin: 0;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            width: 100% !important;
+            height: 100% !important;
+            z-index: 5;
+            display: block;
+            /* Pixel art: jaga ketajaman saat di-scale */
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        /* Canvas 3D tidak dipakai: paksa tetap tersembunyi */
+        canvas#canvas3d {
+            display: none !important;
+        }
+
+        #transfer {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            text-align: center;
+        }
+
+        #status {
+            display: block;
+            font-weight: bold;
+            color: #c8a96e;
+            font-family: 'Quicksand', sans-serif;
+            margin-bottom: 8px;
+        }
+
+        #progress {
+            height: 12px;
+            width: 300px;
+            border-radius: 6px;
+            accent-color: #c9933b;
+        }
+
+        #infobox {
+            display: none !important;   /* CAHIK: diganti bar loading di bawah layar (#cahik-loadbar) */
+            position: fixed;
+            background: rgba(70, 10, 10, 0.93);
+            color: #f7e6c4;
+            font-family: 'Quicksand', sans-serif;
+            font-weight: bold;
+            border: 2px solid #c9933b;
+            border-radius: 10px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
+            padding: 12px 26px;
+            cursor: pointer;
+            z-index: 100000;
+            user-select: none;
+        }
+
+        /* ===== CAHIK: bar loading di bawah layar ===== */
+        #cahik-loadbar {
+            position: fixed;
+            left: 0; right: 0; bottom: 0;
+            z-index: 2147483000;
+            padding: 10px 16px 12px;
+            background: linear-gradient(to top, rgba(10,10,10,0.96), rgba(10,10,10,0.78));
+            border-top: 1px solid #5a3a1a;
+            font-family: 'Quicksand', sans-serif;
+            color: #f7e6c4;
+            text-align: center;
+            transition: opacity .6s ease;
+            pointer-events: none;
+        }
+        #cahik-loadbar.lb-done { opacity: 0; }
+        #cahik-loadbar .lb-text { font-size: 14px; font-weight: 600; margin-bottom: 6px; letter-spacing: .3px; }
+        #cahik-loadbar .lb-track {
+            height: 10px; border-radius: 5px; overflow: hidden;
+            background: #2a1a12; border: 1px solid #5a3a1a;
+            max-width: 720px; margin: 0 auto;
+        }
+        #cahik-loadbar .lb-fill {
+            height: 100%; width: 0%;
+            background: linear-gradient(90deg, #8a5a1c, #c9933b, #e8c46a);
+            transition: width .25s ease;
+        }
+        #cahik-loadbar.lb-wait .lb-fill {
+            width: 35%;
+            animation: lb-slide 1.2s ease-in-out infinite alternate;
+        }
+        @keyframes lb-slide { from { margin-left: 0; } to { margin-left: 65%; } }
+
+        div.emscripten { text-align: center; }
+        div.emscripten_border { border: 1px solid #444; }
+
+        .bottomright {
+            position: fixed;
+            bottom: 4px;
+            right: 4px;
+            z-index: 50;
+        }
+
+        .trinfo {
+           position: relative;
+           border: 1px solid #444;
+        }
+
+        .framed {
+           position: relative;
+           top: 150px;
+           right: 10px;
+           border: 1px solid #444;
+        }
+
+        #pyconsole {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            z-index: 30;
+            max-height: 30vh;
+            overflow-y: auto;
+            background: rgba(0, 0, 0, 0.75);
+        }
+    </style>
+
+    <script src="{{cookiecutter.cdn}}/browserfs.min.js"></script>
+
+</head>
+
+<body>
+
+    <!-- ===== CAHIK: overlay login/signup, tertutup otomatis setelah login ===== -->
+    <div id="cahik-auth-overlay">
+        <div class="gapura-container">
+            <h1 class="judul-game">CAHIK</h1>
+            <p class="sub-judul">Cindaku: Arena Hantu &amp; Intrik Kampung</p>
+
+            <div class="tab-menu">
+                <button class="tab-btn aktif" onclick="pindahTab('login')">MASUK</button>
+                <button class="tab-btn" onclick="pindahTab('signup')">DAFTAR</button>
+            </div>
+
+            <div id="form-login" class="form-section aktif">
+                <div class="form-grup">
+                    <label>Email Pejalan Malam</label>
+                    <input type="email" id="log-email" placeholder="Masukkan email anda">
+                </div>
+                <div class="form-grup">
+                    <label>Mantra Sandi</label>
+                    <input type="password" id="log-password" placeholder="••••••••">
+                </div>
+                <button class="btn-utama" onclick="prosesLogin()">Masuk Desa</button>
+            </div>
+
+            <div id="form-signup" class="form-section">
+                <div class="form-grup">
+                    <label>Nama Samaran (Username)</label>
+                    <input type="text" id="sig-username" placeholder="Contoh: SangJawara">
+                </div>
+                <div class="form-grup">
+                    <label>Email Pejalan Malam</label>
+                    <input type="email" id="sig-email" placeholder="Masukkan email asli">
+                </div>
+                <div class="form-grup">
+                    <label>Mantra Sandi (Password)</label>
+                    <input type="password" id="sig-password" placeholder="Buat sandi kuat">
+                </div>
+                <div class="form-grup">
+                    <label>Ulangi Mantra Sandi</label>
+                    <input type="password" id="sig-retype" placeholder="Ketik ulang sandi">
+                </div>
+                <button class="btn-utama" onclick="prosesSignup()">Ikat Perjanjian</button>
+            </div>
+
+            <div id="notifikasi" class="pesan-notif"></div>
+        </div>
+    </div>
+    <!-- ===== /CAHIK ===== -->
+
+    <!-- ===== CAHIK: bar loading di bawah layar (ditutup otomatis saat game siap) ===== -->
+    <div id="cahik-loadbar" class="lb-wait">
+        <div class="lb-text" id="lb-text">Menyiapkan game...</div>
+        <div class="lb-track"><div class="lb-fill" id="lb-fill"></div></div>
+    </div>
+    <!-- ===== /CAHIK ===== -->
+
+    <div id="transfer" align=center>
+        <div class="emscripten" id="status">Downloading...</div>
+        <div class="emscripten">
+            <progress value="0" max="100" id="progress"></progress>
+        </div>
+    </div>
+
+    <canvas class="emscripten" id="canvas"
+width="800px"
+height="600px"
+    oncontextmenu="event.preventDefault()" tabindex=1>
+    </canvas>
+
+    <canvas class="emscripten" id="canvas3d"
+width="1280px"
+height="720px"
+    oncontextmenu="event.preventDefault()" tabindex=1 hidden>
+    </canvas>
+
+    <div id="infobox">Loading, please wait ...</div>
+
+    <div id=html></div>
+
+    <div id=crt class=bottomright >
+        <div id="system" hidden>
+            <div class="button-container">
+                <button id="aiostop" disabled>AIO ⏏︎</button>
+                <button id="aiopaused_true" disabled>AIO ■</button>
+                <button id="aiopaused_false" disabled>AIO ▶</button>
+                <button id="pygame_mixer_music_pause" disabled>Music ■</button>
+            </div>
+            <div class="button-container">
+                <div id=load_min>min</div>
+                <div id=load_avg>avg</div>
+                <div id=load_max>max</div>
+              <button id="load_rst" disabled>RESET</button>
+            </div>
+            <div id="level">(battery level unknown)</div>
+            <div id="stateBattery">(charging state unknown)</div>
+        </div>
+
+        <div id=box class="emscripten_border" hidden=true>
+            <div id="info" class="trinfo"></div>
+            <iframe id="iframe" class="framed" name="iframe"
+width="470px" height="90%"
+allowtransparency="true"
+style="z-index: 10;"
+frameborder="1"
+                allowfullscreen="true"
+                webkitallowfullscreen="true"
+                msallowfullscreen="true"
+                mozallowfullscreen="true"
+                sandbox="allow-same-origin allow-top-navigation allow-scripts allow-pointer-lock"
+                allow="autoplay; fullscreen *; geolocation; microphone; camera; midi; monetization; xr-spatial-tracking; gamepad; gyroscope; accelerometer; xr; cross-origin-isolated"
+                src="{{cookiecutter.cdn}}empty.html"
+                scrolling="yes">
+            </iframe>
+        </div>
+    </div>
+
+    <div id="dlg" hidden>
+        <input type="file" id="dlg_multifile" multiple accept="image/*">
+        <label for="dlg_multifile">Select files</label>
+    </div>
+
+    <div id="pyconsole">
+        <div id="terminal" tabIndex=1 align="left"></div>
+    </div>
+
+    <script type="application/javascript">
+
+    globalThis.__canvas_resized = (self, ecw, ech) => {
+        console.warn("TODO: panda3d canvas monitor", self, ecw, ech)
+    }
+
+    async function custom_onload(debug_hidden) {
+        console.log(__FILE__, "custom_onload")
+        pyconsole.hidden = debug_hidden
+        system.hidden = debug_hidden
+        transfer.hidden = debug_hidden
+        info.hidden = debug_hidden
+        box.hidden =  debug_hidden
+        show_infobox()
+    }
+
+    function custom_prerun(){
+        console.log(__FILE__, "custom_prerun")
+    }
+
+    function custom_postrun(){
+        console.log(__FILE__, "custom_postrun")
+    }
+
+    function debug() {
+        python.config.debug = true
+        custom_onload(false)
+        Module.PyRun_SimpleString("shell.uptime()")
+        window_resize()
+    }
+
+    function info_inline(data){
+        document.getElementById("info").innerHTML = data
+    }
+
+    function info_online(url) {
+        fetch(url)
+            .then((response) => response.text())
+            .then((html) => {
+                info_inline(html);
+        })
+        .catch((error) => {
+            console.warn(error);
+        });
+    }
+
+    function frame_online(url) {
+        window.frames["iframe"].location = url;
+    }
+
+    </script>
+
+    <!-- ===== CAHIK: Supabase + jembatan JS<->Python ===== -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/game_bridge.js"></script>
+    <script>
+        // CAHIK: Buka MM.UME pada interaksi user pertama di browser (Chrome/Edge/Firefox)
+        function unlockCahikMedia() {
+            if (window.MM) {
+                window.MM.UME = true;
+            }
+        }
+        ['click', 'pointerdown', 'keydown', 'touchstart'].forEach(function(evt) {
+            window.addEventListener(evt, unlockCahikMedia, { capture: true, passive: true });
+        });
+    </script>
+    <!-- ===== /CAHIK ===== -->
+
+    <!-- ===== CAHIK: logika bar loading ===== -->
+    <script>
+    (function () {
+        var bar = document.getElementById('cahik-loadbar');
+        var txt = document.getElementById('lb-text');
+        var fill = document.getElementById('lb-fill');
+        var infobox = document.getElementById('infobox');
+        var prog = document.getElementById('progress');
+        var best = 0, finished = false, tries = 0;
+
+        function setBar(pct, label, wait) {
+            txt.textContent = label;
+            bar.classList.toggle('lb-wait', !!wait);
+            if (!wait) {
+                best = Math.max(best, pct);          // bar tidak pernah mundur
+                fill.style.width = best + '%';
+            }
+        }
+
+        function finish() {
+            if (finished) return;
+            finished = true;
+            setBar(100, 'Game siap!', false);
+            bar.classList.add('lb-done');
+            setTimeout(function () { bar.style.display = 'none'; }, 900);
+        }
+
+        function tick() {
+            if (finished) return;
+            // Game siap = pygbag menyembunyikan infobox lewat style inline (display:none)
+            if (infobox && infobox.style.display === 'none') { finish(); return; }
+
+            var msg = infobox ? (infobox.innerText || '').trim() : '';
+            var s = window.__cahikDl ? window.__cahikDl.summary() : { wait: true };
+            if (/^Memasang/.test(msg)) {
+                setBar(99, msg, true);                                  // tahap memasang modul
+            } else if (s && !s.wait) {
+                setBar(s.pct, s.active ? s.label : 'Menyiapkan game... (membongkar aset)', !s.active && s.pct >= 100);
+            } else if (prog && prog.max > 0 && prog.value > 0) {
+                var pct = Math.min(99, Math.floor(prog.value * 100 / prog.max));
+                setBar(pct, 'Mengunduh game... ' + pct + '%', false);
+            } else {
+                setBar(0, 'Menyiapkan game...', true);
+            }
+            setTimeout(tick, 200);
+        }
+        tick();
+    })();
+    </script>
+    <!-- ===== /CAHIK ===== -->
+
+</body>
+</html>

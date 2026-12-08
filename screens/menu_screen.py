@@ -1,0 +1,729 @@
+"""
+Menu utama CAHIK.
+
+Alur: Menu utama (Play / Shop / Social / Settings)
+        └─ Play  -> dialog "Room List"
+                      ├─ klik sebuah room -> dialog Lobby (daftar pemain)
+                      ├─ Create Room      -> dialog "Create Room" -> Lobby (sebagai host)
+                      └─ Exit             -> kembali ke menu utama
+
+Semua dialog digambar DI ATAS menu utama (bukan layar baru), mirip menu
+multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
+saat jendela browser di-resize.
+"""
+import asyncio
+import random
+import time
+
+import pygame
+
+from core import web_bridge
+from core import menu_ui as ui
+from core import roles as R
+from core.lobby import LobbyManager, make_code
+from core.network import NetworkManager
+from core.player import Player
+from core.houses import HouseRegistry
+from core.gameflow import GameFlow
+
+SUPABASE_URL = "https://ckfhopanlonbqppseoqt.supabase.co"
+SUPABASE_KEY = "sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW"
+
+MAX_PLAYERS_LIMIT = 10
+# Minimal pemain & aturan role ada di core/roles.py (lihat TEST_MODE di sana).
+
+
+class MenuScreen:
+    def __init__(self, ctx, lobby):
+        self.ctx = ctx
+        self.lobby = lobby
+        self.username = ctx.get("username", "")
+        self.user_id = ctx.get("user_id") or f"user_{self.username}"
+
+        self.bg = ui.MenuBackground()
+        self.dialog = None            # None | "rooms" | "create" | "lobby"
+        self.buttons = {}             # nama -> (Rect, enabled), diisi saat draw
+        self.mouse = (0, 0)
+
+        self.rooms = []
+        self.room_scroll = 0
+        self.lobby_scroll = 0
+        self.room_rows = []           # [(Rect, room)]
+        self.list_rect = pygame.Rect(0, 0, 0, 0)
+
+        self.create_name = ui.TextField("", max_len=20)
+        self.create_max = 6
+
+        self.role_cfg = R.default_config()   # konfigurasi role (diatur host)
+
+        self.room = None              # room yang sedang dimasuki
+        self.connected = False
+        self.members = []
+        self.my_ready = False
+        self._ready_lock = 0.0
+
+        self.pending_start = None     # (roles, code) -> dibaca run_menu
+        self.start_names = {}         # {user_id: username} semua pemain, dikirim host saat Start
+        self.rejoin = False           # True = masuk kembali ke game yang sudah berjalan
+        self.toast = ("", ui.WHITE, 0.0)
+        self.m = (1.0, 2, 1, 3)       # (u, k, ks, px)
+
+    # ------------------------------------------------------------ util
+    def _metrics(self, W, H):
+        u = max(0.75, min(2.0, min(W / 800.0, H / 600.0)))
+        k = max(1, round(u * 2))
+        ks = max(1, k - 1)
+        px = max(2, k + 1)
+        self.m = (u, k, ks, px)
+        return self.m
+
+    def _say(self, text, color=ui.WHITE, seconds=2.2):
+        self.toast = (text, color, time.time() + seconds)
+
+    def _reg(self, name, rect, enabled=True):
+        self.buttons[name] = (pygame.Rect(rect), enabled)
+
+    def _hover(self, name):
+        item = self.buttons.get(name)
+        return bool(item and item[0].collidepoint(self.mouse))
+
+    # ------------------------------------------------------------ aksi
+    def _back(self):
+        if self.dialog == "create":
+            self.dialog = "rooms"
+        elif self.dialog == "rooms":
+            self.dialog = None
+        elif self.dialog == "roles":
+            self.dialog = "lobby"
+        elif self.dialog == "lobby":
+            self._leave_room()
+
+    def _leave_room(self):
+        self.lobby.leave()
+        self.role_cfg = R.default_config()
+        self.lobby_scroll = 0
+        self.room = None
+        self.connected = False
+        self.members = []
+        self.my_ready = False
+        self.dialog = "rooms"
+
+    def _do_create(self):
+        name = self.create_name.text.strip()
+        if not name:
+            self._say("Nama room tidak boleh kosong!", ui.RED)
+            return
+        code = make_code(r.get("code") for r in self.rooms)
+        room = {"code": code, "name": name, "host": self.username,
+                "host_id": self.user_id, "max": self.create_max}
+        self.lobby.create_room(room)
+        self.role_cfg = R.default_config()
+        self.lobby.set_config(self.role_cfg)     # umumkan konfigurasi role awal
+        self.room = dict(room)
+        self.connected = False
+        self.my_ready = False
+        self.members = []
+        self.dialog = "lobby"
+
+    def _rejoin(self, room):
+        """Masuk kembali ke game yang sedang berlangsung (khusus peserta room itu)."""
+        roles = room.get("roles") or {}
+        if self.user_id not in roles:
+            self._say("Game ini sedang berlangsung dan kamu bukan pesertanya.", ui.YELLOW, 3.0)
+            return
+        self.room = dict(room)
+        self.start_names = room.get("names") or {}
+        self.rejoin = True
+        self.pending_start = (roles, room["code"])
+
+    def _join(self, room):
+        if room.get("started"):
+            self._rejoin(room)
+            return
+        if room.get("count", 0) >= room.get("max", MAX_PLAYERS_LIMIT):
+            self._say("Room sudah penuh!", ui.RED)
+            return
+        self.lobby.join_room(room)
+        self.room = dict(room)
+        self.connected = False
+        self.my_ready = False
+        self.members = []
+        self.dialog = "lobby"
+
+    @staticmethod
+    def _min_create():
+        return max(2, R.min_players())
+
+    def _others_ready(self):
+        others = [m for m in self.members if not m.get("host")]
+        return all(m.get("ready") for m in others)
+
+    def _start_error(self):
+        """Alasan Start belum boleh ditekan, atau None kalau siap."""
+        if not self.connected:
+            return "Belum terhubung ke room."
+        _counts, err = R.resolve(self.role_cfg, len(self.members))
+        if err:
+            return err
+        if not self._others_ready():
+            return "Tunggu semua pemain Ready dulu."
+        return None
+
+    def _can_start(self):
+        return self._start_error() is None
+
+    def _start(self):
+        err = self._start_error()
+        if err:
+            self._say(err, ui.YELLOW, 3.0)
+            return
+        roles = R.assign(self.role_cfg, [m["id"] for m in self.members])
+        self.start_names = {m["id"]: m.get("username", "") for m in self.members if m.get("id")}
+        self.lobby.start_game(roles, self.start_names)
+        self.pending_start = (roles, self.room["code"])
+
+    # ---- konfigurasi role (host)
+    def _set_role(self, rid, delta):
+        n = len(self.members)
+        cfg = R.to_manual(self.role_cfg, n)
+        if rid == "cindaku":
+            cfg[rid] = max(1, min(cfg[rid] + delta, R.max_cindaku(n)))
+        else:
+            cfg[rid] = max(0, min(cfg[rid] + delta, 1))
+        counts, _ = R.resolve(cfg, n)
+        if counts["villager"] < 1 and delta > 0:
+            return                              # Warga minimal 1
+        self.role_cfg = cfg
+        self.lobby.set_config(cfg)
+
+    def _reset_roles(self):
+        self.role_cfg = R.default_config()
+        self.lobby.set_config(self.role_cfg)
+
+    def _shown_cfg(self):
+        """Konfigurasi yang ditampilkan di header lobby (host: milik sendiri,
+        anggota: yang diumumkan host lewat presence)."""
+        if self.dialog_is_host():
+            return self.role_cfg
+        for m in self.members:
+            if m.get("host") and m.get("cfg"):
+                return m["cfg"]
+        return None
+
+    def _action(self, name):
+        if name == "play":
+            self.dialog = "rooms"
+            self.room_scroll = 0
+            self.lobby.refresh()          # sambung ulang supaya daftar room selalu segar
+        elif name in ("shop", "social", "settings"):
+            self._say(f"{name.capitalize()} belum tersedia (segera hadir).", ui.YELLOW)
+        elif name == "rooms_refresh":
+            self.lobby.refresh()
+            self._say("Menyegarkan daftar room...", ui.WHITE)
+        elif name == "rooms_create":
+            self.create_name.text = f"Room {self.username}"[:20]
+            self.create_name.active = True
+            self.dialog = "create"
+        elif name == "rooms_exit":
+            self.dialog = None
+        elif name == "create_ok":
+            self._do_create()
+        elif name == "create_cancel":
+            self.dialog = "rooms"
+        elif name == "lobby_roles":
+            self.dialog = "roles"
+        elif name == "roles_done":
+            self.dialog = "lobby"
+        elif name == "roles_reset":
+            self._reset_roles()
+        elif name.startswith("role_minus:"):
+            self._set_role(name.split(":", 1)[1], -1)
+        elif name.startswith("role_plus:"):
+            self._set_role(name.split(":", 1)[1], +1)
+        elif name == "max_minus":
+            self.create_max = max(self._min_create(), self.create_max - 1)
+        elif name == "max_plus":
+            self.create_max = min(MAX_PLAYERS_LIMIT, self.create_max + 1)
+        elif name == "lobby_exit":
+            self._leave_room()
+        elif name == "lobby_ready":
+            self.my_ready = not self.my_ready
+            self._ready_lock = time.time() + 0.8
+            self.lobby.set_ready(self.my_ready)
+        elif name == "lobby_start":
+            self._start()
+
+    # ------------------------------------------------------------ input
+    def handle_event(self, ev):
+        if ev.type == pygame.MOUSEMOTION:
+            self.mouse = ev.pos
+        if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+            self._back()
+            return
+        if self.dialog == "create":
+            self.create_name.handle_event(ev)
+            if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._do_create()
+                return
+        if ev.type == pygame.MOUSEWHEEL and self.dialog in ("rooms", "lobby"):
+            step = ev.y * int(40 * self.m[0])
+            if self.dialog == "rooms":
+                self.room_scroll -= step
+            else:
+                self.lobby_scroll -= step
+            return
+        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            self.mouse = ev.pos
+            self._click(ev.pos)
+
+    def _click(self, pos):
+        for name, (rect, enabled) in self.buttons.items():
+            if rect.collidepoint(pos):
+                if enabled or name == "lobby_start":
+                    self._action(name)
+                return
+        if self.dialog == "rooms" and self.list_rect.collidepoint(pos):
+            for rect, room in self.room_rows:
+                if rect.collidepoint(pos):
+                    self._join(room)
+                    return
+
+    # ------------------------------------------------------------ update
+    def update(self):
+        self.rooms = self.lobby.get_rooms()
+        if self.dialog in ("lobby", "roles"):
+            self.members = self.lobby.get_members()
+            if time.time() > self._ready_lock:
+                mine = [m for m in self.members if m.get("id") == self.user_id]
+                if mine:
+                    self.my_ready = bool(mine[0].get("ready"))
+        for ev in self.lobby.poll_events():
+            kind = ev.get("type")
+            if kind == "joined":
+                self.connected = True
+            elif kind in ("error", "closed"):
+                if self.dialog in ("lobby", "roles") and self.pending_start is None:
+                    self._say(ev.get("message", "Terjadi kesalahan"), ui.RED, 3.0)
+                    self.room = None
+                    self.connected = False
+                    self.members = []
+                    self.dialog = "rooms"
+            elif kind == "start":
+                if self.room and self.pending_start is None:
+                    self.start_names = ev.get("names") or {}
+                    self.pending_start = (ev.get("roles", {}), ev.get("code", self.room["code"]))
+
+    # ------------------------------------------------------------ gambar
+    def draw(self, screen):
+        W, H = screen.get_size()
+        u, k, ks, px = self._metrics(W, H)
+        self.buttons = {}
+        self.room_rows = []
+
+        self.bg.draw(screen)
+        self._draw_main(screen, W, H)
+        if self.dialog:
+            ui.draw_dim(screen, 150)
+            if self.dialog == "rooms":
+                self._draw_rooms(screen, W, H)
+            elif self.dialog == "create":
+                self._draw_create(screen, W, H)
+            elif self.dialog in ("lobby", "roles"):
+                self._draw_lobby(screen, W, H)
+                if self.dialog == "roles":
+                    self.buttons = {}            # tombol lobby di belakang tidak boleh bisa diklik
+                    ui.draw_dim(screen, 120)
+                    self._draw_roles(screen, W, H)
+        self._draw_toast(screen, W, H)
+
+    def _draw_main(self, screen, W, H):
+        u, k, ks, px = self.m
+        bw, bh, gap = int(300 * u), int(54 * u), int(14 * u)
+        title = ui.text_surf("CAHIK", k * 3, ui.GOLD, ui.GOLD_SH)
+        sub = ui.text_surf("Cindaku: Arena Hantu & Intrik Kampung", ks, ui.WHITE, ui.SHADOW)
+        head_h = title.get_height() + int(8 * u) + sub.get_height()
+        total = head_h + int(34 * u) + 4 * bh + 3 * gap
+        y = max(int(12 * u), (int(H * 0.80) - total) // 2)
+
+        screen.blit(title, title.get_rect(midtop=(W // 2, y)))
+        screen.blit(sub, sub.get_rect(midtop=(W // 2, y + title.get_height() + int(8 * u))))
+        y += head_h + int(34 * u)
+
+        modal = self.dialog is not None
+        for name, label in (("play", "Play"), ("shop", "Shop"),
+                            ("social", "Social"), ("settings", "Settings")):
+            rect = pygame.Rect(0, 0, bw, bh)
+            rect.midtop = (W // 2, y)
+            ui.draw_wood_button(screen, rect, label, k, hover=(not modal and rect.collidepoint(self.mouse)))
+            if not modal:
+                self._reg(name, rect)
+            y += bh + gap
+
+        ui.draw_text(screen, f"Pemain: {self.username}", ks, ui.WHITE,
+                     (int(12 * u), int(10 * u)))
+
+    def _dialog_rect(self, W, H, want_w, want_h):
+        u = self.m[0]
+        mg = int(16 * u)
+        r = pygame.Rect(0, 0, min(W - 2 * mg, int(want_w * u)), min(H - 2 * mg, int(want_h * u)))
+        r.center = (W // 2, H // 2)
+        return r
+
+    def _footer_buttons(self, screen, footer, specs):
+        """specs = [(nama, label, enabled, warna_teks)] -> deretan tombol rata di footer."""
+        u, k, ks, px = self.m
+        bh = int(38 * u)
+        gap = int(14 * u)
+        n = len(specs)
+        bw = min(int(250 * u), (footer.w - gap * (n + 1)) // n)
+        total = n * bw + (n - 1) * gap
+        x = footer.centerx - total // 2
+        y = footer.y + (footer.h - bh) // 2
+        for name, label, enabled, color in specs:
+            rect = pygame.Rect(x, y, bw, bh)
+            ui.draw_mc_button(screen, rect, label, k, hover=self._hover(name) and enabled,
+                              enabled=enabled, color=color)
+            self._reg(name, rect, enabled)
+            x += bw + gap
+
+    # ---- dialog: daftar room
+    def _draw_rooms(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 660, 500)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Room List", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+
+        row_h = int(60 * u)
+        sbw = px * 3
+        inner = area.inflate(-px * 2, -px * 2)
+        content_h = len(self.rooms) * row_h
+        max_scroll = max(0, content_h - inner.h)
+        self.room_scroll = max(0, min(self.room_scroll, max_scroll))
+        self.list_rect = area
+
+        screen.set_clip(inner)
+        if not self.rooms:
+            ui.draw_text(screen, "Belum ada room aktif.", k, ui.GRAY, (inner.centerx, inner.centery - th // 2), "center")
+            ui.draw_text(screen, "Tekan Create Room untuk membuat yang baru.", ks, ui.GRAY,
+                         (inner.centerx, inner.centery + th), "center")
+        for i, room in enumerate(self.rooms):
+            row = pygame.Rect(inner.x, inner.y + i * row_h - self.room_scroll,
+                              inner.w - sbw - px, row_h - px)
+            if row.bottom < inner.y or row.y > inner.bottom:
+                continue
+            self.room_rows.append((row, room))
+            hovered = row.collidepoint(self.mouse) and inner.collidepoint(self.mouse)
+            playing = bool(room.get("started"))
+            full = (not playing) and room.get("count", 0) >= room.get("max", MAX_PLAYERS_LIMIT)
+            pygame.draw.rect(screen, (52, 44, 40) if hovered else (36, 30, 28), row)
+            if hovered:
+                pygame.draw.rect(screen, ui.WHITE, row, 2)
+            icon = pygame.Rect(row.x + px * 2, row.y + px * 2, row.h - px * 4, row.h - px * 4)
+            ui.draw_room_icon(screen, icon)
+            tx = icon.right + px * 3
+            right_w = int(110 * u)
+            name = ui.clip_text(room.get("name", "?"), k, row.right - tx - right_w - px * 2)
+            ui.draw_text(screen, name, k, ui.WHITE, (tx, row.y + px * 2))
+            info = ui.clip_text(f"Host: {room.get('host', '?')}  |  Kode: {room.get('code', '?')}",
+                                ks, row.right - tx - right_w - px * 2)
+            ui.draw_text(screen, info, ks, ui.GRAY, (tx, row.y + px * 3 + th))
+            ui.draw_text(screen, f"{room.get('count', 0)}/{room.get('max', MAX_PLAYERS_LIMIT)}", k,
+                         ui.RED if full else ui.WHITE, (row.right - px * 3, row.y + px * 2), "topright")
+            status = "Sedang bermain" if playing else ("Penuh" if full else "Menunggu")
+            ui.draw_text(screen, status, ks, (110, 170, 255) if playing else (ui.RED if full else ui.GREEN),
+                         (row.right - px * 3, row.y + px * 3 + th), "topright")
+        screen.set_clip(None)
+
+        track = pygame.Rect(inner.right - sbw, inner.y, sbw, inner.h)
+        ui.draw_scrollbar(screen, track, content_h, inner.h, self.room_scroll)
+
+        self._footer_buttons(screen, footer, [
+            ("rooms_create", "Create Room", True, None),
+            ("rooms_refresh", "Refresh", True, None),
+            ("rooms_exit", "Exit", True, None)])
+
+    # ---- dialog: buat room
+    def _draw_create(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 520, 380)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Create Room", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+
+        pad = int(20 * u)
+        x = area.x + pad
+        w = area.w - pad * 2
+        y = area.y + pad
+        ui.draw_text(screen, "Nama Room", k, ui.GRAY, (x, y))
+        y += th + int(8 * u)
+        self.create_name.draw(screen, pygame.Rect(x, y, w, int(42 * u)), k)
+        y += int(42 * u) + int(26 * u)
+
+        ui.draw_text(screen, "Maksimal Pemain", k, ui.GRAY, (x, y))
+        y += th + int(8 * u)
+        sq = int(42 * u)
+        minus = pygame.Rect(x, y, sq, sq)
+        plus = pygame.Rect(x + w - sq, y, sq, sq)
+        ui.draw_mc_button(screen, minus, "-", k, hover=self._hover("max_minus"),
+                          enabled=self.create_max > self._min_create())
+        ui.draw_mc_button(screen, plus, "+", k, hover=self._hover("max_plus"),
+                          enabled=self.create_max < MAX_PLAYERS_LIMIT)
+        self._reg("max_minus", minus, self.create_max > self._min_create())
+        self._reg("max_plus", plus, self.create_max < MAX_PLAYERS_LIMIT)
+        ui.draw_text(screen, str(self.create_max), k, ui.WHITE, ((minus.right + plus.x) // 2, minus.centery), "center")
+
+        self._footer_buttons(screen, footer, [
+            ("create_ok", "Create", True, ui.GREEN),
+            ("create_cancel", "Cancel", True, None)])
+
+    # ---- dialog: lobby room
+    def _draw_lobby(self, screen, W, H):
+        u, k, ks, px = self.m
+        room = self.room or {}
+        rect = self._dialog_rect(W, H, 600, 600)
+        th = ui.text_h(k)
+        header_h = th * 2 + ui.text_h(ks) + int(50 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+
+        title = ui.clip_text(room.get("name", "Room"), k, rect.w - px * 8)
+        ui.draw_text(screen, title, k, ui.WHITE, (rect.centerx, rect.y + int(14 * u)), "midtop")
+        count = len(self.members)
+        ui.draw_text(screen, f"Kode Room: {room.get('code', '-----')}   Pemain: {count}/{room.get('max', '?')}",
+                     k, ui.YELLOW, (rect.centerx, rect.y + int(14 * u) + th + int(10 * u)), "midtop")
+        cfg = self._shown_cfg()
+        if cfg is not None and count:
+            line = ui.clip_text("Role: " + R.summary(cfg, count), ks, rect.w - px * 8)
+            ui.draw_text(screen, line, ks, ui.GRAY,
+                         (rect.centerx, rect.y + int(14 * u) + th * 2 + int(24 * u)), "midtop")
+
+        inner = area.inflate(-px * 2, -px * 2)
+        row_h = int(46 * u)
+        sbw = px * 3
+        content_h = len(self.members) * row_h
+        max_scroll = max(0, content_h - inner.h)
+        self.lobby_scroll = max(0, min(self.lobby_scroll, max_scroll))
+        row_w = inner.w - (sbw + px if max_scroll else 0)
+        if not self.connected or not self.members:
+            ui.draw_text(screen, "Menghubungkan...", k, ui.GRAY, inner.center, "center")
+        screen.set_clip(inner)
+        for i, m in enumerate(self.members):
+            row = pygame.Rect(inner.x, inner.y + i * row_h - self.lobby_scroll, row_w, row_h - px)
+            if row.bottom < inner.y or row.y > inner.bottom:
+                continue
+            mine = m.get("id") == self.user_id
+            pygame.draw.rect(screen, (50, 44, 38) if mine else (36, 30, 28), row)
+            av = pygame.Rect(row.x + px * 2, row.y + px * 2, row.h - px * 4, row.h - px * 4)
+            pygame.draw.rect(screen, ui.OUTLINE, av)
+            pygame.draw.rect(screen, ui.GOLD if m.get("host") else ui.WOOD, av.inflate(-4, -4))
+            label = m.get("username", "?") + ("  (Kamu)" if mine else "")
+            r = ui.draw_text(screen, ui.clip_text(label, k, row.w // 2), k, ui.WHITE,
+                             (av.right + px * 3, row.centery), "midleft")
+            if m.get("host"):
+                tag = pygame.Rect(r.right + px * 3, 0, ui.text_surf("HOST", ks, ui.WHITE).get_width() + px * 4,
+                                  ui.text_h(ks) + px * 2)
+                tag.centery = row.centery
+                pygame.draw.rect(screen, ui.OUTLINE, tag)
+                pygame.draw.rect(screen, ui.WOOD, tag.inflate(-4, -4))
+                ui.draw_text(screen, "HOST", ks, ui.GOLD, tag.center, "center")
+                status, color = "Host", ui.GOLD
+            elif m.get("ready"):
+                status, color = "READY", ui.GREEN
+            else:
+                status, color = "Belum", ui.GRAY
+            ui.draw_text(screen, status, k, color, (row.right - px * 3, row.centery), "midright")
+        screen.set_clip(None)
+        if max_scroll:
+            ui.draw_scrollbar(screen, pygame.Rect(inner.right - sbw, inner.y, sbw, inner.h),
+                              content_h, inner.h, self.lobby_scroll)
+
+        if self.dialog_is_host():
+            start_ok = self._can_start()
+            specs = [("lobby_exit", "Exit", True, None),
+                     ("lobby_roles", "Roles", self.connected, ui.YELLOW),
+                     ("lobby_start", "Start", start_ok, ui.GREEN)]
+        else:
+            specs = [("lobby_exit", "Exit", True, None),
+                     ("lobby_ready", "Unready" if self.my_ready else "Ready", self.connected, ui.GREEN)]
+        self._footer_buttons(screen, footer, specs)
+
+    def dialog_is_host(self):
+        return bool(self.room) and self.room.get("host_id") == self.user_id
+
+    # ---- dialog: atur role (host)
+    def _draw_roles(self, screen, W, H):
+        u, k, ks, px = self.m
+        n = len(self.members)
+        rect = self._dialog_rect(W, H, 580, 620)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Atur Role", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+
+        inner = area.inflate(-px * 2, -px * 2)
+        counts, err = R.resolve(self.role_cfg, n)
+        ui.draw_text(screen, f"Pemain: {n}    Total role: {sum(counts.values())}", ks, ui.GRAY,
+                     (inner.centerx, inner.y + px), "midtop")
+
+        row_h = max(int(50 * u), th + ui.text_h(ks) + px * 6)   # cukup untuk nama + deskripsi
+        sq = int(32 * u)
+        ctrl_w = sq * 2 + int(46 * u)
+        y = inner.y + ui.text_h(ks) + px * 4
+        for rid in R.ROLE_ORDER:
+            info = R.ROLES[rid]
+            row = pygame.Rect(inner.x, y, inner.w, row_h - px)
+            y += row_h
+            pygame.draw.rect(screen, (36, 30, 28), row)
+            icon = pygame.Rect(row.x + px * 2, row.y + px * 2, row.h - px * 4, row.h - px * 4)
+            pygame.draw.rect(screen, ui.OUTLINE, icon)
+            pygame.draw.rect(screen, info["color"], icon.inflate(-4, -4))
+
+            tx = icon.right + px * 3
+            text_w = row.right - tx - ctrl_w - px * 4
+            ui.draw_text(screen, ui.clip_text(info["name"], k, text_w), k, ui.WHITE, (tx, row.y + px * 2))
+            ui.draw_text(screen, ui.clip_text(info["desc"], ks, text_w), ks, ui.GRAY,
+                         (tx, row.y + px * 3 + th))
+
+            cx = row.right - px * 2 - ctrl_w
+            if rid == "villager":
+                ui.draw_text(screen, str(counts["villager"]), k,
+                             ui.RED if counts["villager"] < 1 else ui.WHITE,
+                             (row.right - px * 3, row.y + px * 2), "topright")
+                ui.draw_text(screen, "otomatis", ks, ui.GRAY, (row.right - px * 3, row.y + px * 3 + th), "topright")
+                continue
+
+            value = counts[rid]
+            has_room = counts["villager"] >= 2        # menambah 1 role -> Warga masih >= 1
+            if rid == "cindaku":
+                can_minus = value > 1
+                can_plus = value < R.max_cindaku(n) and has_room
+            else:
+                can_minus = value > 0
+                can_plus = value < 1 and has_room
+            minus = pygame.Rect(cx, row.centery - sq // 2, sq, sq)
+            plus = pygame.Rect(row.right - px * 2 - sq, row.centery - sq // 2, sq, sq)
+            nm, npl = f"role_minus:{rid}", f"role_plus:{rid}"
+            ui.draw_mc_button(screen, minus, "-", k, hover=self._hover(nm) and can_minus, enabled=can_minus)
+            ui.draw_mc_button(screen, plus, "+", k, hover=self._hover(npl) and can_plus, enabled=can_plus)
+            self._reg(nm, minus, can_minus)
+            self._reg(npl, plus, can_plus)
+            ui.draw_text(screen, str(value), k, ui.WHITE, ((minus.right + plus.x) // 2, row.centery), "center")
+
+        notes = []
+        if err:
+            notes.append((err, ui.RED))
+        if n < R.TWO_CINDAKU_MIN_PLAYERS:
+            notes.append((f"Cindaku ke-2 hanya bisa jika pemain minimal {R.TWO_CINDAKU_MIN_PLAYERS}.", ui.YELLOW))
+        for text, color in notes:
+            ui.draw_text(screen, ui.clip_text(text, ks, inner.w - px * 4), ks, color, (inner.x + px * 2, y + px * 2))
+            y += ui.text_h(ks) + px * 2
+
+        self._footer_buttons(screen, footer, [
+            ("roles_reset", "Reset", True, None),
+            ("roles_done", "Selesai", True, ui.GREEN)])
+
+    def _draw_toast(self, screen, W, H):
+        text, color, until = self.toast
+        if not text or time.time() > until:
+            return
+        u, k, ks, px = self.m
+        surf = ui.text_surf(text, k, color, ui.SHADOW)
+        box = surf.get_rect().inflate(px * 8, px * 5)
+        box.midbottom = (W // 2, H - int(18 * u))
+        pygame.draw.rect(screen, (0, 0, 0), box)
+        pygame.draw.rect(screen, (90, 90, 90), box, 2)
+        screen.blit(surf, surf.get_rect(center=box.center))
+
+
+async def _begin_game(menu, ctx, lobby, username, user_id):
+    roles, code = menu.pending_start
+    role = roles.get(user_id, "villager")
+    web_bridge.log("run_menu: mulai game, room", code, "role", role)
+    lobby.finish()
+
+    network = NetworkManager(SUPABASE_URL, SUPABASE_KEY, room_id=code)
+    network.my_id = f"user_{username}"
+    network.display_name = username      # nama di atas kepala = username saat daftar
+    await network.connect(username)
+    network.my_id = user_id              # id jaringan = id pemain di daftar role/rumah (agar serangan bisa menemukan targetnya)
+    player = Player(100, 100, network_manager=network, role=role)
+    # Rumah tiap pemain: diacak deterministik dari kode room + daftar pemain (sama di semua klien)
+    houses = HouseRegistry(code, roles.keys())
+    ctx["houses"] = houses
+    ctx["my_house"] = houses.house_of(user_id)
+    game_map = ctx.get("game_map")
+    if game_map is not None:
+        # mulai di depan pintu rumah sendiri; kalau tidak ada rumah -> titik muncul bebas tabrakan
+        if not (ctx["my_house"] and game_map.place_at_door(player, ctx["my_house"])):
+            game_map.place_player(player, user_id)
+
+    # Alur siang/malam: host room = juru acara; semua pemain menerapkan snapshot-nya
+    names = {m.get("id"): m.get("username") for m in getattr(menu, "members", []) if m.get("id")}
+    names.update({k: v for k, v in (getattr(menu, "start_names", None) or {}).items() if v})
+    names[user_id] = username
+    host_id = (menu.room or {}).get("host_id") or user_id
+    rejoin = bool(getattr(menu, "rejoin", False))
+    ctx["flow"] = GameFlow(user_id, host_id, roles, names, network.send_event, rejoin=rejoin)
+
+    # Tetap tampilkan room di daftar sebagai "Sedang bermain" supaya pemain yang terputus bisa masuk kembali
+    room = menu.room or {}
+    lobby.advertise_game({"code": code, "name": room.get("name", "Room"), "host": room.get("host", ""),
+                          "host_id": host_id, "max": room.get("max", len(roles)), "count": len(roles),
+                          "started": True, "roles": roles, "names": names, "ts": int(time.time() * 1000)})
+
+    ctx["network"] = network
+    ctx["player"] = player
+    ctx["state"] = "PLAYING"
+
+
+async def run_menu(screen, ctx):
+    web_bridge.log("run_menu: masuk")
+    username = ctx.get("username", "")
+    user_id = ctx.get("user_id") or f"user_{username}"
+    ctx["user_id"] = user_id
+
+    lobby = LobbyManager(username, user_id)
+    lobby.watch()
+    menu = MenuScreen(ctx, lobby)
+    if ctx.pop("open_dialog", None) == "rooms":     # kembali dari game lewat tombol Exit
+        menu.dialog = "rooms"
+    clock = pygame.time.Clock()
+    try:
+        pygame.key.set_repeat(400, 40)   # tahan Backspace di kolom nama room
+    except Exception:
+        pass
+
+    while True:
+        clock.tick(60)
+        screen = pygame.display.get_surface() or screen
+        ctx["WIDTH"], ctx["HEIGHT"] = screen.get_size()
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                lobby.leave()
+                lobby.unwatch()
+                ctx["state"] = "QUIT"
+                return
+            elif event.type == pygame.VIDEORESIZE:
+                screen = web_bridge.handle_resize(event, ctx, screen)
+            menu.handle_event(event)
+
+        menu.update()
+        menu.draw(screen)
+        pygame.display.flip()
+
+        if menu.pending_start:
+            try:
+                pygame.key.set_repeat()
+            except Exception:
+                pass
+            await _begin_game(menu, ctx, lobby, username, user_id)
+            return
+
+        await asyncio.sleep(0)

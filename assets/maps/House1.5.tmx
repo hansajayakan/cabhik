@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="10" height="10" tilewidth="16" tileheight="16" infinite="0" nextlayerid="23" nextobjectid="47">
+ <tileset firstgid="1" name="Interior_Walls_01" tilewidth="16" tileheight="16" tilecount="1025" columns="41">
+  <image source="tilesets/Interior_Walls_01.png" width="656" height="400"/>
+ </tileset>
+ <tileset firstgid="1026" name="Interior_Props_01" tilewidth="16" tileheight="16" tilecount="912" columns="38">
+  <image source="tilesets/Interior_Props_01.png" width="608" height="384"/>
+ </tileset>
+ <group id="10" name="Below">
+  <layer id="1" name="Floor" width="10" height="10">
+   <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,863,863,863,863,863,863,863,863,0,
+0,904,904,904,904,904,904,904,904,0,
+0,945,945,945,945,945,945,945,945,0,
+0,863,863,863,863,863,863,863,863,0,
+0,904,904,904,904,904,904,904,904,0,
+0,945,945,945,945,945,945,945,945,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+  <layer id="17" name="Walls" width="10" height="10">
+   <properties>
+    <property name="collides" type="bool" value="true"/>
+   </properties>
+   <data encoding="csv">
+169,208,208,208,208,208,208,208,208,166,
+129,249,249,249,249,249,249,249,249,83,
+129,290,290,290,290,290,290,290,290,83,
+129,0,0,0,0,0,0,0,0,83,
+129,0,0,0,0,0,0,0,0,83,
+129,0,0,0,0,0,0,0,0,83,
+129,0,0,0,0,0,0,0,0,83,
+129,0,0,0,0,0,0,0,0,83,
+129,0,0,0,0,0,0,0,0,83,
+46,3,3,3,3,3,3,3,3,43
+</data>
+  </layer>
+  <layer id="18" name="Door" width="10" height="10">
+   <data encoding="csv">
+0,0,0,0,0,0,1452,1453,1454,0,
+0,0,0,0,0,0,1490,1491,1492,0,
+0,0,0,0,0,0,1528,1529,1530,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+  <layer id="8" name="WindowShade" width="10" height="10" mode="overlay">
+   <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,3221227064,3221227063,0,0,0,0,0,0,0,
+0,3221227026,3221227025,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+ </group>
+ <group id="11" name="Same">
+  <layer id="3" name="Tile Layer 3" width="10" height="10">
+   <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,1447,0,0,0,0,
+0,1710,1711,0,0,0,0,0,0,0,
+0,1748,1749,0,0,0,0,0,0,0,
+0,1786,1787,1848,1849,1850,0,0,0,0,
+0,1824,1825,1886,1887,1888,0,0,0,0,
+0,0,0,1924,1925,1926,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+  <objectgroup id="14" name="Kursi">
+   <object id="2" gid="1144" x="119.333" y="110.333" width="16" height="16"/>
+   <object id="3" gid="1106" x="119.333" y="94.3333" width="16" height="16"/>
+  </objectgroup>
+  <layer id="9" name="Tile Layer 4" width="10" height="10">
+   <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,1298,1299,0,0,0,0,0,
+0,0,0,1336,1337,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,1715,1717,0,0,0,0,0,0,0,
+0,1753,1755,0,0,0,1030,0,0,0,
+0,0,0,0,0,0,1068,0,0,0,
+0,0,0,0,0,0,0,1225,1226,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+ </group>
+ <group id="12" name="Above">
+  <objectgroup id="16" name="PlayerSpawn">
+   <object id="8" name="player_spawn" x="71.7813" y="87.4254"/>
+  </objectgroup>
+  <layer id="19" name="Table" width="10" height="10">
+   <properties>
+    <property name="collisions" type="bool" value="true"/>
+   </properties>
+   <data encoding="csv">
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,1185,1186,0,
+0,0,0,0,0,0,0,1223,1224,0,
+0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0
+</data>
+  </layer>
+  <objectgroup id="22" name="Exit">
+   <object id="28" x="119.5" y="50.75">
+    <point/>
+   </object>
+  </objectgroup>
+ </group>
+ <objectgroup id="21" name="Collision">
+  <object id="30" x="131" y="10.25" width="12.75" height="36.75"/>
+  <object id="31" x="103.75" y="10" width="26.25" height="14"/>
+  <object id="32" x="103" y="24.25" width="6.25" height="23"/>
+  <object id="34" x="75.25" y="8" width="27.25" height="39.5"/>
+  <object id="35" x="16" y="7.25" width="58.5" height="24"/>
+  <object id="36" x="17.5" y="37.5" width="28.75" height="53"/>
+  <object id="37" x="53.75" y="32.5" width="20.5" height="23.25"/>
+  <object id="38" x="19.75" y="103.25" width="24.25" height="8.5"/>
+  <object id="39" x="8.75" y="6" width="6.25" height="145"/>
+  <object id="40" x="16" y="144.5" width="134.75" height="8"/>
+  <object id="41" x="145.5" y="5.25" width="5.5" height="138.25"/>
+  <object id="42" x="112.5" y="99" width="31.5" height="28"/>
+  <object id="43" x="115.75" y="127.75" width="25.5" height="16"/>
+  <object id="44" x="98.5" y="99.25" width="2.75" height="23.5"/>
+  <object id="45" x="101.5" y="108.25" width="7.75" height="14"/>
+  <object id="46" x="122.5" y="81.25" width="10.5" height="17.5"/>
+ </objectgroup>
+</map>

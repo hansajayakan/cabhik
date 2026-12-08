@@ -1,0 +1,186 @@
+:root {
+    --merah-mistis: #8b0000;
+    --emas-kuno: #d4af37;
+    --gelap-transparan: rgba(20, 15, 15, 0.85);
+    --teks-terang: #f4e8d8;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: radial-gradient(circle at center, #2a1111 0%, #0a0a0a 100%);
+    font-family: 'Quicksand', sans-serif;
+    color: var(--teks-terang);
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+}
+
+/*body::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-image: url('https://www.transparenttextures.com/patterns/batik-subtle.png');
+    opacity: 0.15;
+    z-index: -1;
+}*/
+
+/* Pastikan kontainer form login/signup menjadi overlay di atas canvas Pygbag */
+
+.gapura-container {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9999;
+    /* Angka tinggi agar selalu berada di lapisan paling atas */
+    background-color: #0f0a0a;
+    /* Warna latar belakang tema Anda */
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    overflow-y: auto;
+}
+
+.judul-game {
+    font-family: 'Cinzel', serif;
+    text-align: center;
+    color: var(--emas-kuno);
+    font-size: 2.5em;
+    margin-bottom: 5px;
+    letter-spacing: 3px;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.sub-judul {
+    text-align: center;
+    font-size: 0.9em;
+    color: #b0a392;
+    margin-bottom: 30px;
+    letter-spacing: 1px;
+}
+
+.tab-menu {
+    display: flex;
+    margin-bottom: 25px;
+    border-bottom: 2px solid #332222;
+}
+
+.tab-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    color: #888;
+    padding: 10px;
+    font-size: 1.1em;
+    font-family: 'Cinzel', serif;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.tab-btn.aktif {
+    color: var(--emas-kuno);
+    border-bottom: 3px solid var(--merah-mistis);
+}
+
+.tab-btn:hover:not(.aktif) {
+    color: var(--teks-terang);
+}
+
+.form-grup {
+    margin-bottom: 20px;
+    position: relative;
+}
+
+.form-grup label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    font-size: 0.9em;
+    color: #d4af37;
+}
+
+.form-grup input {
+    width: 100%;
+    padding: 12px 15px;
+    background: rgba(0, 0, 0, 0.6);
+    border: 1px solid #4a2525;
+    border-radius: 6px;
+    color: #fff;
+    font-family: 'Quicksand', sans-serif;
+    font-size: 1em;
+    transition: border-color 0.3s, box-shadow 0.3s;
+}
+
+.form-grup input:focus {
+    outline: none;
+    border-color: var(--merah-mistis);
+    box-shadow: 0 0 10px rgba(139, 0, 0, 0.5);
+}
+
+.btn-utama {
+    width: 100%;
+    padding: 14px;
+    background: linear-gradient(135deg, #8b0000 0%, #4a0000 100%);
+    border: 1px solid var(--emas-kuno);
+    color: var(--emas-kuno);
+    font-family: 'Cinzel', serif;
+    font-size: 1.2em;
+    font-weight: 700;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.3s;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-top: 10px;
+}
+
+.btn-utama:hover {
+    background: linear-gradient(135deg, #a00000 0%, #600000 100%);
+    box-shadow: 0 0 15px rgba(212, 175, 55, 0.4);
+    transform: translateY(-2px);
+}
+
+.pesan-notif {
+    text-align: center;
+    margin-top: 15px;
+    font-size: 0.9em;
+    min-height: 20px;
+}
+
+.error {
+    color: #ff4c4c;
+}
+
+.sukses {
+    color: #4cff4c;
+}
+
+.form-section {
+    display: none;
+    animation: fadeIn 0.4s ease-in-out;
+}
+
+.form-section.aktif {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
