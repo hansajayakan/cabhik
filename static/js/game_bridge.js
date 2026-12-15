@@ -470,15 +470,18 @@ window.cabhikLoadStats = async function (userId) {
 };
 
 window.cabhikRename = async function (userId, newName) {
+    console.log('[CABHIK] cabhikRename mulai:', userId, newName);
     window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'pending' });
-    const fail = (msg) => { window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'err', msg: msg }); };
+    const fail = (msg) => { console.warn('[CABHIK] rename gagal:', msg); window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'err', msg: msg }); };
     try {
         const name = String(newName || '').trim();
         if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return fail('Nama 3-16 karakter: huruf, angka, atau _');
         const { data: taken } = await sb.from('profiles').select('id').ilike('username', name).neq('id', userId);
         if (taken && taken.length) return fail('Nama sudah dipakai orang lain');
-        const { error } = await sb.from('profiles').update({ username: name }).eq('id', userId);
+        const { data: upd, error } = await sb.from('profiles').update({ username: name }).eq('id', userId).select('id');
+        if (error) console.warn('[CABHIK] rename update error:', error);
         if (error) return fail(/duplicate|unique/i.test(error.message || '') ? 'Nama sudah dipakai orang lain' : ('Gagal: ' + error.message));
+        if (!upd || !upd.length) return fail('Ditolak server (kebijakan RLS profiles belum mengizinkan update)');
         try { await sb.auth.updateUser({ data: { username: name } }); } catch (e) { }
         window.CABHIK_SESSION_JSON = JSON.stringify({ id: userId, username: name });
         window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'ok', name: name });
@@ -585,7 +588,11 @@ window.cabhikSfx = function (name, vol) {
 // ---------------------------------------------------------------------------
 // Input teks buatan sendiri (window.prompt() diblokir di iframe tanpa allow-modals)
 // ---------------------------------------------------------------------------
+window.CABHIK_JS_VERSION = '2026-12-15-b';
+console.log('[CABHIK] game_bridge.js versi ' + window.CABHIK_JS_VERSION + (window.self !== window.top ? ' (di dalam iframe)' : ''));
+
 window.cabhikTextPrompt = function (title, def, maxLen) {
+    console.log('[CABHIK] cabhikTextPrompt dibuka:', title);
     window.CABHIK_PROMPT_JSON = JSON.stringify({ status: 'pending' });
     const old = document.getElementById('cabhik-prompt');
     if (old) old.remove();
@@ -612,7 +619,19 @@ window.cabhikTextPrompt = function (title, def, maxLen) {
         return b;
     };
     const ok = mk('OK'), cancel = mk('Batal');
+    // SDL/pygbag memasang listener keyboard (fase capture) yang bisa memakan ketikan -> potong di window lebih dulu
+    const kb = (e) => { if (e.target === inp) e.stopImmediatePropagation(); };
+    const evs = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input'];
+    evs.forEach((n) => window.addEventListener(n, kb, true));
+    const keep = setInterval(() => {                    // kanvas sering merebut fokus kembali
+        if (document.activeElement !== inp && document.activeElement !== ok && document.activeElement !== cancel) {
+            try { inp.focus(); } catch (e) { }
+        }
+    }, 400);
     const done = (status) => {
+        clearInterval(keep);
+        evs.forEach((n) => window.removeEventListener(n, kb, true));
+        console.log('[CABHIK] cabhikTextPrompt selesai:', status);
         window.CABHIK_PROMPT_JSON = JSON.stringify({ status: status, text: inp.value });
         wrap.remove();
         try { const c = document.querySelector('canvas'); if (c) c.focus(); } catch (e) { }

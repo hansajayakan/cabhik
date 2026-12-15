@@ -11,6 +11,7 @@ Semua dialog digambar DI ATAS menu utama (bukan layar baru), mirip menu
 multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
 saat jendela browser di-resize.
 """
+BUILD_VERSION = "2026-12-15-b"
 import asyncio
 import re
 import random
@@ -105,6 +106,7 @@ class MenuScreen:
             web_bridge.load_stats(self.user_id)
 
     def _rename(self):
+        web_bridge.log("[CABHIK] klik ganti nama; web=%s menunggu=%s" % (web_bridge.IS_WEB, self._prompt_wait))
         if self._rename_wait:
             return
         if not web_bridge.IS_WEB:
@@ -116,6 +118,7 @@ class MenuScreen:
 
     def _finish_rename(self, new):
         new = new.strip()
+        web_bridge.log("[CABHIK] nama baru dari input: %r" % new)
         if new == self.username:
             return
         if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", new):
@@ -474,6 +477,8 @@ class MenuScreen:
                     ui.draw_dim(screen, 120)
                     self._draw_roles(screen, W, H)
         self._draw_toast(screen, W, H)
+        ver = ui.text_surf("build " + BUILD_VERSION, 1, (110, 110, 110), ui.SHADOW)      # cek build terbaru ter-deploy
+        screen.blit(ver, (6, H - ver.get_height() - 4))
 
     def _draw_main(self, screen, W, H):
         u, k, ks, px = self.m
