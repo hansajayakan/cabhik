@@ -129,6 +129,15 @@ async def run_play(screen, ctx):
         web_bridge.reset_fit()
         return "Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal")
     hud.menu.quality_cb = toggle_quality
+    play_ui.PlayHUD.badge_hidden = True                 # peran disembunyikan sejak awal (karakter tampak seperti warga)
+    hud.menu.skip_ok = lambda: bool(flow and flow.can_propose_skip())
+
+    def propose_skip():
+        if flow and flow.propose_skip():
+            hud.menu.say("Usulanmu dikirim ke semua pemain.", 2.5)
+        else:
+            hud.menu.say("Usul percepat voting tidak tersedia sekarang.", 2.5)
+    hud.menu.skip_cb = propose_skip
     hud.menu.quality_label = lambda: "Grafis: %s" % ("Rendah" if ctx.get("quality") == "low" else "Normal")
     hud.begin()
     if flow and getattr(flow, "rejoin", False):          # masuk kembali di tengah game: tanpa prolog
@@ -312,7 +321,10 @@ async def run_play(screen, ctx):
                 r = picker.handle_event(event, (W, H))
                 if r:
                     if r[0] == "pick":
-                        if picker_kind == "veto":
+                        if picker_kind == "skip":
+                            flow.answer_skip(r[1] == "yes")
+                            hud.menu.say("Jawabanmu terkirim.", 2.0)
+                        elif picker_kind == "veto":
                             if flow.veto_choice(r[1] == "reject"):
                                 hud.menu.say("Kamu menolak hasil voting." if r[1] == "reject" else "Kamu menyetujui hasil voting.", 3.0)
                         elif picker_kind == "vote":
@@ -429,7 +441,23 @@ async def run_play(screen, ctx):
                         force_to = "village"                 # siang: semua keluar rumah (jangan sampai ada yang terjebak)
                 elif kind == "vote":
                     banner = ("Voting hari ke-%d" % eff[1], now)
-                    hud.menu.say("Diskusi dulu: Enter = chat, E = beri suara.", 4.0)
+                    if picker_kind == "skip":
+                        picker = None
+                    if flow.can_vote() and not player.ghost and over_ui is None:
+                        picker, picker_kind = do_action(), "vote"          # popup voting langsung terbuka
+                    hud.menu.say("Pilih yang dikeluarkan. Ditutup? Tekan E untuk membuka lagi.", 4.0)
+                elif kind == "skip_ask":
+                    if eff[1] == my_uid:
+                        pass
+                    elif flow.can_answer_skip() and not player.ghost and picker is None:
+                        picker, picker_kind = night_ui.PickList("%s mengusulkan mempercepat voting. Setuju?" % flow.name(eff[1]),
+                                                                [("yes", "Setuju"), ("no", "Tidak")]), "skip"
+                    else:
+                        hud.menu.say("%s mengusulkan mempercepat voting." % flow.name(eff[1]), 4.0)
+                elif kind == "skip_result":
+                    if picker_kind == "skip":
+                        picker = None
+                    hud.menu.say("Disetujui! Langsung masuk voting." if eff[1] else "Usul percepat voting ditolak.", 3.5)
                 elif kind == "vote_result":
                     res = eff[1]
                     picker = None if picker_kind in ("vote", "veto") else picker
@@ -547,6 +575,9 @@ async def run_play(screen, ctx):
         # hanya rintangan di sekitar pemain yang dicek (peta besar punya ratusan kotak)
         near = ([] if player.ghost else
                 [obstacles[i] for i in player.hitbox.inflate(96, 96).collidelistall(obstacles)] if obstacles else [])
+        look = player.role if not play_ui.PlayHUD.badge_hidden else "villager"       # peran tersembunyi = tampak warga biasa
+        if player.sheet.role != sprites.get(look).role:
+            player.sheet = sprites.get(look)
         player.move(keys, near, cur.width, cur.height, dt, axis=axis)
 
         qp = Q.active_points(qpoints, flow.quests.seed) if (flow and flow.quests.active) else qpoints   # titik aktif malam ini

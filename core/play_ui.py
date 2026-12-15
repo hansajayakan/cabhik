@@ -146,7 +146,16 @@ class DialogBox:
 # Hamburger menu + dialog menu game
 # ======================================================================
 class GameMenu:
-    ITEMS = [("resume", "Kembali ke Game"), ("settings", "Settings"), ("exit", "Exit")]
+    BASE_ITEMS = [("resume", "Kembali ke Game"), ("settings", "Settings"), ("exit", "Exit")]
+
+    @property
+    def ITEMS(self):
+        items = list(self.BASE_ITEMS)
+        if self.sound_cb:
+            items.insert(1, ("sound", self.sound_label()))
+        if self.skip_ok and self.skip_ok():
+            items.insert(1, ("skip", "Usul percepat voting"))
+        return items
 
     def __init__(self):
         self.open = False
@@ -157,6 +166,10 @@ class GameMenu:
         self.toast = ("", 0.0)
         self.quality_cb = None        # dipasang layar game: ganti kualitas grafis, return label sekarang
         self.quality_label = lambda: "Settings"
+        self.skip_ok = None           # () -> bool: tampilkan item "Usul percepat voting"
+        self.skip_cb = None
+        self.sound_cb = None          # ganti nyala/mati suara; sound_label() -> teks
+        self.sound_label = lambda: "Suara"
         self.exit_armed = 0.0         # Exit butuh dua klik (konfirmasi) supaya tidak keluar tak sengaja
 
     def say(self, text, seconds=2.2):
@@ -199,6 +212,13 @@ class GameMenu:
                     if rect.collidepoint(ev.pos):
                         if name == "resume":
                             self.open = False
+                        elif name == "skip":
+                            self.open = False
+                            if self.skip_cb:
+                                self.skip_cb()
+                        elif name == "sound":
+                            if self.sound_cb:
+                                self.say(self.sound_cb(), 2.0)
                         elif name == "settings":
                             if self.quality_cb:
                                 self.say(self.quality_cb(), 2.5)
@@ -247,6 +267,8 @@ class GameMenu:
                     label = "Yakin keluar?"
                 elif name == "settings":
                     label = self.quality_label()
+                elif name == "sound":
+                    label = self.sound_label()
                 ui.draw_mc_button(screen, r, label, k, hover=r.collidepoint(mouse))
 
         text, until = self.toast

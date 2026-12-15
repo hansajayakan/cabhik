@@ -26,7 +26,9 @@ from . import roles as _roles
 # PENGATURAN WAKTU & ATURAN  (ubah angka di sini)
 # ======================================================================
 DAY_SECONDS = 120         # lama sesi siang (bebas berkeliling).
-VOTE_SECONDS = 45         # lama sesi voting.
+VOTE_SECONDS = 30         # lama sesi voting.
+SKIP_ASK_SECONDS = 15     # waktu pemain menjawab usul "percepat voting" (setuju bila > 50% pemain hidup)
+SKIP_MIN_LEFT = 20        # usul hanya boleh bila sisa waktu siang lebih dari ini (detik)
 COUNTDOWN_FROM = 10       # sisa detik voting saat hitung mundur + peringatan "masuk rumah" muncul
 NIGHT_SECONDS = 120       # lama sesi malam (semua peran bebas beraksi di dalamnya)
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
@@ -78,6 +80,9 @@ class GameFlow:
         self.vres = None                # hasil voting terakhir
         self.veto = None                # {"t","m","tl","need"} saat Kades diminta memutuskan hasil voting
         self.mayor_used = False
+        self.skip = None                # usul percepat voting: {"by","yes":[uid],"no":[uid]} bila sedang berlangsung
+        self.skip_used = 0              # siang (cycle) yang usulannya sudah dipakai
+        self._skip_seen = 0
         self._vpend = None
         self._seen_veto = 0
         self.stats = {}                 # uid -> {"items","ignite","side","sab","kill"} (dicatat host, untuk XP akhir game)
@@ -102,7 +107,7 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
+                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "skip": None, "skip_cycle": 0, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -171,6 +176,36 @@ class GameFlow:
 
     def can_vote(self):
         return self.phase == "vote" and self.alive(self.me) and self.me not in self.voted and not self._pending
+
+    def can_propose_skip(self):
+        left = self.time_left()
+        return bool(self.phase == "day" and self.alive(self.me) and not self.skip and self.skip_used != self.cycle
+                    and left is not None and left > SKIP_MIN_LEFT)
+
+    def propose_skip(self):
+        """Usulkan mempercepat voting (satu kali per siang). Pengusul otomatis setuju."""
+        if not self.can_propose_skip():
+            return False
+        ev = {"e": "skipreq", "uid": self.me, "cycle": self.cycle, "target": ""}
+        if self.is_host:
+            self._host_on_action(ev, self.clock())
+        else:
+            self.send(ev)
+        return True
+
+    def can_answer_skip(self):
+        return bool(self.phase == "day" and self.skip and self.alive(self.me)
+                    and self.me not in self.skip["yes"] and self.me not in self.skip["no"])
+
+    def answer_skip(self, yes):
+        if not self.can_answer_skip():
+            return False
+        ev = {"e": "skipvote", "uid": self.me, "cycle": self.cycle, "yes": bool(yes), "target": ""}
+        if self.is_host:
+            self._host_on_action(ev, self.clock())
+        else:
+            self.send(ev)
+        return True
 
     def can_veto(self):
         return bool(self.phase == "vote" and self.veto and self.veto["m"] == self.me and self.alive(self.me))
@@ -380,7 +415,7 @@ class GameFlow:
             uid = str(ev.get("uid"))
             if uid in self.roles:
                 self.quit.add(uid)              # host mencatat kematiannya di update berikutnya
-        elif self.is_host and kind in ("use", "vote", "qact", "veto"):
+        elif self.is_host and kind in ("use", "vote", "qact", "veto", "skipreq", "skipvote"):
             self._host_on_action(ev, now)
 
     def _send_pending(self):
@@ -442,7 +477,10 @@ class GameFlow:
         h = self._h
         self._host_apply_quits()
         ph = h["phase"]
-        if ph == "day" and now >= h["deadline"]:
+        if ph == "day" and h["skip"]:
+            self._h_skip_check(now)
+        if h["phase"] == "day" and now >= h["deadline"]:
+            h["skip"] = None
             h["phase"], h["votes"] = "vote", {}
             h["deadline"] = now + VOTE_SECONDS
             h["dirty"] = True
@@ -493,6 +531,24 @@ class GameFlow:
             h["dirty"] = True
             return
         self._h_finish_vote(now, out, why, tally, total // 2 + 1)
+
+    def _h_skip_check(self, now):
+        """Hitung jawaban usul percepat voting: setuju bila > 50% pemain hidup; gagal bila tak mungkin lagi / waktu habis."""
+        h = self._h
+        sk = h["skip"]
+        alive = [u for u in self.roles if u not in self.dead and u not in self.quit]
+        sk["yes"] = [u for u in sk["yes"] if u in alive]
+        sk["no"] = [u for u in sk["no"] if u in alive]
+        n = len(alive)
+        if len(sk["yes"]) * 2 > n:
+            h["skip"] = None
+            h["phase"], h["votes"] = "vote", {}
+            h["deadline"] = now + VOTE_SECONDS
+        elif now >= sk["dl"] or (n - len(sk["no"])) * 2 <= n:
+            h["skip"] = None
+        else:
+            return
+        h["dirty"] = True
 
     def _h_veto(self, now, reject):
         """Kades memutuskan (reject=True: tolak & selamatkan; False: setujui) atau waktu habis (setujui)."""
@@ -563,6 +619,21 @@ class GameFlow:
                     self._count_quest(uid, ev, was_side)
                     h["dirty"] = True
             return
+        if ev["e"] == "skipreq":
+            if (h["phase"] == "day" and not h["skip"] and h["skip_cycle"] != h["cycle"]
+                    and h["deadline"] - now > SKIP_MIN_LEFT):
+                h["skip_cycle"] = h["cycle"]                         # satu usul per siang (tidak bisa diulang)
+                h["skip"] = {"by": uid, "yes": [uid], "no": [], "dl": now + SKIP_ASK_SECONDS}
+                self._h_skip_check(now)
+                h["dirty"] = True
+            return
+        if ev["e"] == "skipvote":
+            sk = h["skip"]
+            if h["phase"] == "day" and sk and uid not in sk["yes"] and uid not in sk["no"]:
+                sk["yes" if ev.get("yes") else "no"].append(uid)
+                self._h_skip_check(now)
+                h["dirty"] = True
+            return
         if ev["e"] == "veto":
             v = h["veto"]
             if h["phase"] == "vote" and v and v["m"] == uid and ev.get("choice") in ("reject", "approve"):
@@ -628,6 +699,8 @@ class GameFlow:
                 "q": self.quests.to_snap(now), "fire": h["fire"], "st": h["stats"], "gid": h["gid"], "qc": self.quests.to_carry(),
                 "veto": ({"t": h["veto"]["t"], "m": h["veto"]["m"], "tl": h["veto"]["tl"], "need": h["veto"]["need"]}
                          if h["veto"] else None), "mu": h["mayor_used"],
+                "sk": ({"by": h["skip"]["by"], "yes": list(h["skip"]["yes"]), "no": list(h["skip"]["no"]),
+                        "left": max(0.0, h["skip"]["dl"] - now)} if h["skip"] else None), "skc": h["skip_cycle"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -651,7 +724,7 @@ class GameFlow:
                        protect=list(hs.get("protect") or []) if not isinstance(hs.get("protect"), str) else [hs["protect"]], night_dead=list(hs.get("night_dead", [])),
                        votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True,
                        veto=(dict(self.veto) if self.veto else None), mayor_used=self.mayor_used,
-                       fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid)
+                       skip_cycle=self.skip_used, fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid)
         self._last_rx = now
         self.effects.append(("host_changed", self.me))
 
@@ -683,6 +756,10 @@ class GameFlow:
         self.vres = snap.get("vres")
         self.veto = snap.get("veto")
         self.mayor_used = bool(snap.get("mu"))
+        was_skip, self.skip = self.skip, snap.get("sk")
+        if was_skip and not self.skip and old_phase == "day":
+            self.effects.append(("skip_result", snap.get("phase") == "vote"))
+        self.skip_used = int(snap.get("skc", 0))
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
         self.quit |= {str(u) for u in (snap.get("quit") or [])}
@@ -722,6 +799,9 @@ class GameFlow:
         if self.phase == "day" and self.dawn and self.dawn.get("cycle", 0) > self._seen_dawn:
             self._seen_dawn = self.dawn["cycle"]
             self.effects.append(("dawn", self.dawn))
+        if self.skip and self.phase == "day" and self._skip_seen < self.cycle:
+            self._skip_seen = self.cycle
+            self.effects.append(("skip_ask", self.skip["by"]))
         if self.veto and self.phase == "vote" and self._seen_veto < self.cycle:
             self._seen_veto = self.cycle
             self.effects.append(("veto_ask" if self.veto["m"] == self.me else "veto_wait", self.veto["t"]))

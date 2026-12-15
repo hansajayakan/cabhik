@@ -106,6 +106,47 @@ def test_tie_with_three_alive_goes_to_night():
     assert res["why"] == "tie" and host._h["phase"] == "night"            # tidak langsung kemenangan Cindaku
 
 
+def test_skip_to_vote():
+    net, t = T.make(T.ROLES6)
+    net.flows["a"].begin()
+    T.step(net, t)
+    fb = net.flows["b"]
+    assert fb.can_propose_skip()
+    assert fb.propose_skip()
+    T.step(net, t, 0.1)
+    assert net.flows["c"].skip and net.flows["c"].can_answer_skip() and not fb.can_answer_skip()
+    assert not fb.can_propose_skip()                                     # satu usul per siang
+    net.flows["c"].answer_skip(True)
+    net.flows["d"].answer_skip(False)
+    T.step(net, t, 0.1)
+    assert net.flows["a"]._h["phase"] == "day"                           # 2 setuju dari 6: belum cukup
+    net.flows["e"].answer_skip(True)
+    net.flows["f"].answer_skip(True)                                     # 4 setuju dari 6 > 50%
+    T.step(net, t, 0.1)
+    assert net.flows["a"]._h["phase"] == "vote"
+    T.step(net, t, 1.1)
+    assert ("skip_result", True) in net.flows["c"].pop_effects()
+
+
+def test_skip_rejected_and_timeout():
+    net, t = T.make(T.ROLES6)
+    net.flows["a"].begin()
+    T.step(net, t)
+    net.flows["b"].propose_skip()
+    T.step(net, t, 0.1)
+    for u in "cde":
+        net.flows[u].answer_skip(False)                                  # 3 tidak dari 6: tidak mungkin > 50%
+    T.step(net, t, 0.1)
+    assert net.flows["a"]._h["phase"] == "day" and not net.flows["a"]._h["skip"]
+    assert not net.flows["f"].can_propose_skip()
+    net2, t2 = T.make(T.ROLES6)
+    net2.flows["a"].begin()
+    T.step(net2, t2)
+    net2.flows["b"].propose_skip()
+    T.step(net2, t2, 16)
+    assert net2.flows["a"]._h["phase"] == "day" and not net2.flows["a"]._h["skip"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
