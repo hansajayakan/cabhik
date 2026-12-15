@@ -63,6 +63,7 @@ class GameFlow:
         self._qlast = 0.0
         self._qfx_seen = set()
         self._qpct = 0
+        self._qsab = 0
 
         # ---- keadaan yang dilihat semua pemain (hasil snapshot)
         self.phase = "wait"             # wait | day | vote | night | over
@@ -93,7 +94,7 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0}
+                "dirty": True, "last_sync": 0.0, "fire": 0}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -180,11 +181,27 @@ class GameFlow:
     def has_quests(self):
         return self.phase == "night" and self.my_role != "cindaku" and self.quests.active and self.alive(self.me)
 
+    def can_sabotage(self):
+        return self.phase == "night" and self.my_role == "cindaku" and self.quests.active and self.alive(self.me)
+
+    def quest_ui_on(self):
+        """Malam + quest aktif + aku hidup (warga: tugas; Cindaku: bar api & sabotase)."""
+        return self.phase == "night" and self.quests.active and self.alive(self.me)
+
+    @property
+    def fire_pct(self):
+        """Persen api unggun sekarang (malam = hasil setoran, selain itu = sisa terbawa)."""
+        return self.quests.percent()
+
     def quest_act(self, what, key, pt=None):
-        """Kirim aksi quest (get / deliver / side) ke host; diulang sampai tercermin di snapshot."""
-        if not self.has_quests():
+        """Kirim aksi quest (get / deliver / side / sabotage) ke host; diulang sampai tercermin di snapshot."""
+        if what == "sabotage":
+            if not self.can_sabotage():
+                return False
+        elif not self.has_quests():
             return False
-        ev = {"e": "qact", "uid": self.me, "cycle": self.cycle, "what": what, "key": key, "pt": pt, "target": ""}
+        ev = {"e": "qact", "uid": self.me, "cycle": self.cycle, "what": what, "key": key, "pt": pt, "target": "",
+              "sn": self.quests.sab_n}
         self._qpend = [ev, 0]
         self._send_qpend(self.clock())
         return True
@@ -268,7 +285,8 @@ class GameFlow:
             return "Debug: hanya bisa saat malam."
         h["uses"], h["protect"], h["night_dead"] = {}, [], []
         h["deadline"] = self.clock() + NIGHT_SECONDS
-        self.quests.new_night(h["cycle"], self._quest_uids(), "%s:r%d" % (self.host, int(self.clock())))
+        self.quests.new_night(h["cycle"], self._quest_uids(), "%s:r%d" % (self.host, int(self.clock())),
+                              h["fire"])
         h["dirty"] = True
         return "Debug: malam diulang."
 
@@ -305,7 +323,7 @@ class GameFlow:
             self._maybe_take_over(now)
         if self._qpend and now - self._qlast >= RETRY_EVERY:
             ev, n = self._qpend
-            if self.phase != "night" or self.cycle != ev["cycle"] or self.quests.reflects(self.me, ev) or n >= 8:
+            if self.phase != "night" or self.cycle != ev["cycle"] or self.quests.reflects(self.me, ev) or n >= (3 if ev["what"] == "sabotage" else 8):
                 self._qpend = None
             else:
                 self._send_qpend(now)
@@ -434,7 +452,7 @@ class GameFlow:
         else:
             h["phase"], h["uses"], h["protect"], h["night_dead"] = "night", {}, [], []
             h["deadline"] = now + NIGHT_SECONDS
-            self.quests.new_night(h["cycle"], self._quest_uids(), self.host)
+            self.quests.new_night(h["cycle"], self._quest_uids(), self.host, h["fire"])
         h["dirty"] = True
 
     def _h_dawn(self, now):
@@ -442,6 +460,7 @@ class GameFlow:
         h["dawn"] = {"cycle": h["cycle"], "dead": list(h["night_dead"])}
         self.pub_dead = set(self.dead)             # semua kematian resmi diumumkan di subuh
         h["uses"], h["protect"] = {}, []
+        h["fire"] = max(0, self.quests.percent() - Q.FIRE_DECAY)      # api terbawa ke malam berikutnya, meredup
         self.quests.reset()
         win = self._check_win()
         if win:
@@ -466,7 +485,8 @@ class GameFlow:
         if uid not in self.roles or uid in self.dead:
             return
         if ev["e"] == "qact":
-            if h["phase"] == "night" and role != "cindaku" and self.quests.host_action(uid, ev):
+            ok_role = (role == "cindaku") == (ev.get("what") == "sabotage")
+            if h["phase"] == "night" and ok_role and self.quests.host_action(uid, ev, now):
                 h["dirty"] = True
             return
         if ev["e"] == "vote":
@@ -503,7 +523,7 @@ class GameFlow:
         snap = {"e": "sync", "from": self.me, "epoch": self.epoch, "phase": h["phase"], "cycle": h["cycle"],
                 "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "quit": sorted(self.quit), "dawn": h["dawn"],
                 "uses": h["uses"], "voted": sorted(h["votes"]), "vres": h["vres"], "win": h["win"],
-                "q": self.quests.to_snap(),
+                "q": self.quests.to_snap(now), "fire": h["fire"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -525,7 +545,8 @@ class GameFlow:
         self._h = self._fresh_h()
         self._h.update(phase=self.phase, cycle=self.cycle, deadline=self._deadline, uses=dict(self.uses),
                        protect=list(hs.get("protect") or []) if not isinstance(hs.get("protect"), str) else [hs["protect"]], night_dead=list(hs.get("night_dead", [])),
-                       votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True)
+                       votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True,
+                       fire=int(self.quests.fire_carry))
         self._last_rx = now
         self.effects.append(("host_changed", self.me))
 
@@ -558,8 +579,12 @@ class GameFlow:
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
         self.quit |= {str(u) for u in (snap.get("quit") or [])}
-        self.quests.from_snap(snap.get("q"))
+        self.quests.fire_carry = int(snap.get("fire", 0))
+        self.quests.from_snap(snap.get("q"), now)
         if self.phase == "night" and self.quests.active:
+            if self.quests.sab_n > self._qsab:
+                self.effects.append(("sabotage", self.quests.sab_n))
+            self._qsab = self.quests.sab_n
             fx = set(self.quests.fx.get(self.me, ()))
             for name in sorted(fx - self._qfx_seen):
                 self.effects.append(("quest_fx", name))
@@ -569,7 +594,7 @@ class GameFlow:
                 self.effects.append(("fire", pct))
             self._qpct = pct
         else:
-            self._qfx_seen, self._qpct = set(), 0
+            self._qfx_seen, self._qpct, self._qsab = set(), 0, 0
 
         new_dead = set(snap.get("dead", []))
         newly = new_dead - self._announced_dead

@@ -334,10 +334,10 @@ async def run_play(screen, ctx):
                 if event.key == pygame.K_SPACE:
                     player.try_jump()
                     continue
-                if event.key == pygame.K_q and flow and flow.has_quests():
+                if event.key == pygame.K_q and flow and flow.quest_ui_on():
                     qui.toggle_bar()
                     continue
-                if event.key == pygame.K_i and qui.near_bonfire and flow and flow.has_quests():
+                if event.key == pygame.K_i and qui.near_bonfire and flow and flow.quest_ui_on():
                     qui.info_open = True
                     continue
             if (event.type == pygame.KEYDOWN and event.key == pygame.K_m and minimap is not None
@@ -368,7 +368,7 @@ async def run_play(screen, ctx):
                 player.try_jump()
             if touch.pressed("quest"):
                 qui.toggle_bar()
-            if touch.pressed("info") and qui.near_bonfire and flow and flow.has_quests():
+            if touch.pressed("info") and qui.near_bonfire and flow and flow.quest_ui_on():
                 qui.info_open = True
             if touch.pressed("chat") and flow and flow.phase in chat_phases:
                 send_chat((web_bridge.prompt_text("Pesan chat") or "").strip())
@@ -455,6 +455,8 @@ async def run_play(screen, ctx):
                     info = next((v for v in Q.SIDE.values() if v["fx"] == eff[1]), None)
                     if info:
                         hud.menu.say("Quest sampingan selesai! %s sampai subuh." % info["reward"], 4.0)
+                elif kind == "sabotage":
+                    hud.menu.say("Api unggun diganggu! Sebagian bahan hilang.", 4.0)
                 elif kind == "fire":
                     if eff[1] >= 100:
                         hud.menu.say("Api unggun menyala! Pandangan warga meluas.", 4.0)
@@ -590,8 +592,8 @@ async def run_play(screen, ctx):
             vision_r += flow.quests.vision_bonus()                       # api unggun menyala: pandangan warga meluas
             if "lantern" in fxs:
                 vision_r = int(vision_r * Q.LANTERN_MULT)
-        q_pct = flow.quests.percent() if q_on else 0
-        bonfire_pos = (qpoints.get("bonfire") or [None])[0]
+        q_pct = flow.fire_pct if flow else 0                              # malam: hasil setoran; siang: sisa terbawa
+        bonfire_pos = (qpoints.get("bonfire") or [getattr(ctx["game_map"], "bonfire_spot", None)])[0]
         entities = []     # (foot_y, fungsi gambar)
         tags = []         # (surface nama, x tengah, y atas kepala) -- digambar paling atas
         if network and network.other_players:
@@ -713,7 +715,7 @@ async def run_play(screen, ctx):
             night_ui.draw_vision(canvas, player.hitbox.centerx + cam_x, player.rect.centery + cam_y, vision_r)
 
         # --- Api unggun menyala tetap terlihat dari jauh (di atas kegelapan) + bar persen melayang
-        if q_on and bonfire_pos:
+        if bonfire_pos and scene == "village" and (q_on or q_pct > 0):
             if dark_view and q_pct > 0:
                 qui.draw_glow(canvas, (cam_x, cam_y), bonfire_pos, q_pct)
                 qui.draw_bonfire(canvas, (cam_x, cam_y), bonfire_pos, q_pct, flow.quests.lit(), now)
@@ -790,7 +792,7 @@ async def run_play(screen, ctx):
 
         # --- HUD quest & kontrol sentuh
         if flow and not over_ui:
-            if flow.phase == "night" and not player.ghost:
+            if flow.quest_ui_on() and not player.ghost:
                 qui.draw_bar(screen, flow, my_uid, touch.enabled)
                 if scene != "village":
                     qui.draw_reminder(screen, flow, my_uid)
@@ -802,8 +804,8 @@ async def run_play(screen, ctx):
             vis = touch.visible
             vis["act"] = bool(flow and not player.ghost and (flow.phase == "vote" or (flow.phase == "night" and flow.ability)))
             vis["work"] = qui.target is not None and not qui.target["task"]["blocked"]
-            vis["info"] = bool(qui.near_bonfire and flow and flow.has_quests())
-            vis["quest"] = bool(flow and flow.has_quests())
+            vis["info"] = bool(qui.near_bonfire and flow and flow.quest_ui_on())
+            vis["quest"] = bool(flow and flow.quest_ui_on())
             vis["chat"] = bool(flow and flow.phase in chat_phases)
             touch.draw(screen)
         hud.draw(screen)

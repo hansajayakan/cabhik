@@ -180,7 +180,7 @@ class QuestUI:
         msgs = []
         self.target = None
         self.near_bonfire = False
-        if not flow or not flow.has_quests():
+        if not flow or not flow.quest_ui_on():
             self.hold_t, self._lock = 0.0, False
             return msgs
         fx, fy = foot
@@ -188,8 +188,12 @@ class QuestUI:
         self.near_bonfire = bf is not None
         best, best_d = None, 1e12
         if can_work:
-            for task in flow.quests.my_tasks(me):
-                hit = Q.nearest_point(points, task["pt_kind"], fx, fy, skip=set(task.get("skip") or ()))
+            tasks = flow.quests.my_tasks(me) if flow.has_quests() else []
+            if flow.can_sabotage():
+                tasks = tasks + [flow.quests.sab_task(flow.clock())]
+            for task in tasks:
+                rng = Q.INTERACT_RANGE * (1.5 if task["pt_kind"] == "bonfire" else 1.0)
+                hit = Q.nearest_point(points, task["pt_kind"], fx, fy, rng, skip=set(task.get("skip") or ()))
                 if hit is None:
                     continue
                 d = (hit[1][0] - fx) ** 2 + (hit[1][1] - fy) ** 2
@@ -215,7 +219,7 @@ class QuestUI:
             self.hold_t = 0.0
             self._lock = True
             flow.quest_act(task["what"], task["key"], best["pt"])
-            msgs.append("%s: selesai." % task["label"])
+            msgs.append("Sabotase dilakukan." if task["what"] == "sabotage" else "%s: selesai." % task["label"])
         return msgs
 
     # ------------------------------------------------------------ HUD
@@ -230,7 +234,7 @@ class QuestUI:
 
     def draw_bar(self, screen, flow, me, touch):
         """Quest bar di kiri layar."""
-        if not flow or not flow.has_quests():
+        if not flow or not flow.quest_ui_on():
             return None
         W, H = screen.get_size()
         u, k, ks, px = _metrics(W, H)
@@ -248,19 +252,25 @@ class QuestUI:
         w = int(232 * u)
         lines = []            # (teks, warna, skala)
         pct = qs.percent()
-        lines.append(("QUEST MALAM" + ("" if touch else "  [Q] tutup"), ui.GOLD, ks))
+        lines.append((("API UNGGUN" if flow.can_sabotage() else "QUEST MALAM") + ("" if touch else "  [Q] tutup"), ui.GOLD, ks))
         lines.append(("Api unggun: %d%%" % pct, (255, 190, 90) if not qs.lit() else ui.GREEN, ks))
-        mine = qs.my_parts(me)
+        if flow.can_sabotage():
+            st, sec = qs.sab_state(flow.clock())
+            lines.append(("Sabotase: %d/%d" % (qs.sab_n, Q.SAB_MAX), ui.GRAY, ks))
+            lines.append(({"ok": "Siap: tahan [F] di api unggun", "cooldown": "Jeda %d dtk" % sec,
+                           "empty": "Belum ada bahan di api", "used": "Jatah habis"}[st],
+                          ui.GREEN if st == "ok" else ui.YELLOW, ks))
+        mine = qs.my_items(me)
         if mine:
             lines.append(("Utama (untuk tim):", ui.GRAY, ks))
-            for p in mine:
-                st = qs.parts[p]
-                info = Q.PART[p]
-                if st["done"]:
-                    lines.append(("[x] %s selesai" % info["name"], ui.GREEN, ks))
-                elif st["got"]:
-                    lines.append(("[ ] Setor %s ke api" % info["name"].lower() if p != "flint" else "[ ] Nyalakan api unggun",
-                                  ui.YELLOW, ks))
+            for i in mine:
+                it = qs.items[i]
+                info = Q.PART[it["k"]]
+                if it["done"]:
+                    lines.append(("[x] %s disetor" % info["name"], ui.GREEN, ks))
+                elif it["got"]:
+                    lines.append(("[ ] Nyalakan api unggun" if it["k"] == "flint" else
+                                  "[ ] Setor %s ke api" % info["name"].lower(), ui.YELLOW, ks))
                 else:
                     lines.append(("[ ] %s" % info["task"], ui.WHITE, ks))
         sd = qs.side.get(str(me))

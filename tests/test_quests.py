@@ -44,51 +44,114 @@ def to_night(net, t):
     step(net, t, 1.1)
 
 
-def test_assignment_and_progress():
-    roles = {"a": "cindaku", "b": "villager", "c": "villager", "d": "seer", "e": "hunter", "f": "mayor"}
-    net, t = make(roles)
+ROLES6 = {"a": "cindaku", "b": "villager", "c": "villager", "d": "seer", "e": "hunter", "f": "mayor"}
+
+
+def work(net, t, idx, until_deliver=True):
+    """Pemilik bahan `idx` mengambil lalu menyetornya."""
+    q = net.flows["b"].quests
+    f = net.flows[q.items[idx]["who"]]
+    assert f.quest_act("get", idx, "x:0")
+    step(net, t, 0.1)
+    if until_deliver:
+        assert f.quest_act("deliver", idx, "bonfire:0")
+        step(net, t, 0.1)
+
+
+def deliver_all(net, t, upto=None):
+    q = net.flows["b"].quests
+    order = [i for i in range(len(q.items)) if q.items[i]["k"] != "flint"] + [0]
+    for n, i in enumerate(order):
+        if upto is not None and n >= upto:
+            break
+        work(net, t, i)
+
+
+def test_assignment_and_scaling():
+    net, t = make(ROLES6)
     to_night(net, t)
     fb = net.flows["b"]
-    assert fb.phase == "night", fb.phase
-    q = net.flows["a"].quests
-    assert not q.active or "a" not in {s["who"] for s in q.parts.values()}      # Cindaku tanpa quest
-    assert net.flows["a"].has_quests() is False
-    # semua bagian dibagikan ke non-Cindaku
-    assert set(fb.quests.parts) == set(Q.PARTS)
-    assert all(s["who"] != "a" for s in fb.quests.parts.values())
-    assert set(fb.quests.side) == {"b", "c", "d", "e", "f"}
-    # kerjakan semua bagian non-flint
-    for p in Q.PARTS:
-        who = fb.quests.parts[p]["who"]
-        f = net.flows[who]
-        if p == "flint":
-            continue
-        assert f.quest_act("get", p, Q.PART[p]["src"] + ":0")
-        step(net, t, 0.1)
-        assert f.quest_act("deliver", p, "bonfire:0")
-        step(net, t, 0.1)
-    assert fb.quests.delivered() == 4
-    assert fb.quests.vision_bonus() == int(Q.VISION_FIRE_BONUS * 4 / 5)
-    who = fb.quests.parts["flint"]["who"]
-    f = net.flows[who]
-    f.quest_act("get", "flint", "flint:0")
-    step(net, t, 0.1)
-    f.quest_act("deliver", "flint", "bonfire:0")
-    step(net, t, 0.1)
+    assert fb.phase == "night"
+    assert net.flows["a"].has_quests() is False and net.flows["a"].can_sabotage()
+    q = fb.quests
+    assert all(it["who"] != "a" for it in q.items)                       # Cindaku tanpa bahan
+    assert set(q.side) == {"b", "c", "d", "e", "f"}
+    assert len(q.items) == 10 and q.items[0]["k"] == "flint"            # 5 warga x 2 bahan
+    assert all(len(q.my_items(u)) == 2 for u in "bcdef")
+    assert q.percent() == 0
+    deliver_all(net, t, upto=3)
+    assert fb.quests.delivered() == 3 and fb.quests.percent() == 30
+    deliver_all(net, t)
     assert fb.quests.lit() and fb.quests.percent() == 100
 
 
 def test_ignite_requires_others():
-    roles = {"a": "cindaku", "b": "villager", "c": "villager", "d": "seer", "e": "hunter", "f": "mayor"}
-    net, t = make(roles)
+    net, t = make(ROLES6)
     to_night(net, t)
-    who = net.flows["b"].quests.parts["flint"]["who"]
-    f = net.flows[who]
-    f.quest_act("get", "flint", "flint:0")
+    work(net, t, 0)                                                      # batu api disetor dulu
+    assert not net.flows["b"].quests.items[0]["done"]
+
+
+def test_fire_persists_and_decays():
+    net, t = make(ROLES6)
+    to_night(net, t)
+    deliver_all(net, t, upto=5)                                          # 50%
+    assert net.flows["b"].quests.percent() == 50
+    t[0] += gf.NIGHT_SECONDS + 1
+    step(net, t)
+    step(net, t, 1.1)
+    for f in net.flows.values():
+        assert f.phase == "day"
+        assert f.fire_pct == 50 - Q.FIRE_DECAY, f.fire_pct               # terbawa, meredup 30
+    t[0] += gf.DAY_SECONDS + 0.1
+    step(net, t)
+    t[0] += gf.VOTE_SECONDS + 0.1
+    step(net, t)
+    step(net, t, 1.1)
+    q = net.flows["b"].quests
+    assert net.flows["b"].phase == "night" and q.fire0 == 20 and q.percent() == 20
+    assert len(q.items) < 10                                             # sisa kebutuhan lebih kecil -> bahan lebih sedikit
+
+
+def test_scaling_small_group_and_min():
+    q = Q.QuestState()
+    q.new_night(1, ["b", "c"], "s", 0)
+    assert len(q.items) == 4
+    q.new_night(1, ["b", "c"], "s", 90)
+    assert len(q.items) == 2 and all(len(q.my_items(u)) == 1 for u in "bc")      # minimal 1 bahan per warga
+
+
+def test_sabotage():
+    Q.SAB_COOLDOWN = 8.0                                                 # malam di tes hanya beberapa detik virtual
+    net, t = make(ROLES6)
+    to_night(net, t)
+    cin, fb = net.flows["a"], net.flows["b"]
+    assert cin.quest_act("sabotage", "fire", "bonfire:0")
     step(net, t, 0.1)
-    f.quest_act("deliver", "flint", "bonfire:0")
+    assert fb.quests.sab_n == 0                                          # api masih kosong: tidak ada yang bisa dirusak
+    step(net, t, 3.0)                                                    # percobaan ditolak tidak diulang selamanya
+    step(net, t, 3.0)
+    deliver_all(net, t, upto=4)
+    assert fb.quests.percent() == 40
+    assert fb.quests.sab_state(t[0])[0] == "ok"
+    assert cin.quest_act("sabotage", "fire", "bonfire:0")
     step(net, t, 0.1)
-    assert not net.flows["b"].quests.parts["flint"]["done"]          # belum ada 2 bahan lain
+    assert fb.quests.sab_n == 1 and fb.quests.percent() == 30
+    assert ("sabotage", 1) in fb.pop_effects()
+    assert fb.quests.sab_state(t[0])[0] == "cooldown"
+    assert cin.quest_act("sabotage", "fire", "bonfire:0")                # masih jeda: ditolak host
+    step(net, t, 0.1)
+    assert fb.quests.sab_n == 1
+    step(net, t, Q.SAB_COOLDOWN + 1)
+    assert cin.quest_act("sabotage", "fire", "bonfire:0")
+    step(net, t, 0.1)
+    assert fb.quests.sab_n == 2 and fb.quests.percent() == 20
+    step(net, t, Q.SAB_COOLDOWN + 1)
+    cin.quest_act("sabotage", "fire", "bonfire:0")
+    step(net, t, 0.1)
+    assert fb.quests.sab_n == 2                                          # maksimal 2 per malam
+    assert fb.quests.sab_state(t[0])[0] == "used"
+    assert not fb.quest_act("sabotage", "fire", "bonfire:0")             # warga tidak boleh sabotase
 
 
 def test_shield_and_no_stacking():
@@ -115,14 +178,13 @@ def test_shield_and_no_stacking():
 
 
 def test_dawn_resets_and_reassign_on_death():
-    roles = {"a": "cindaku", "b": "villager", "c": "villager", "d": "seer", "e": "hunter", "f": "mayor"}
-    net, t = make(roles)
+    net, t = make(ROLES6)
     to_night(net, t)
     host = net.flows["a"]
-    owner = host.quests.parts["wood"]["who"]
+    owner = host.quests.items[1]["who"]
     host.dead.add(owner)
     step(net, t, 1.1)
-    assert host.quests.parts["wood"]["who"] != owner
+    assert host.quests.items[1]["who"] != owner
     t[0] += gf.NIGHT_SECONDS + 1
     step(net, t)
     assert host.phase in ("day", "over")
