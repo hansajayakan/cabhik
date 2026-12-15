@@ -74,7 +74,12 @@ class NetworkManager:
         p_id = data.get("id")
         if p_id and p_id == self.my_id:
             # pesan dengan id-ku datang dari luar = akun yang sama aktif di tab/perangkat lain
-            self.duplicate_seen = time.time()
+            # Satu paket nyasar (mis. tab lama yang masih terbuka di latar belakang) bukan duplikat sungguhan:
+            # baru dianggap duplikat bila berulang >= 3 kali dalam 10 detik (heartbeat tab lain tiap <= 3 dtk).
+            now = time.time()
+            self._dup_hits = [t for t in getattr(self, "_dup_hits", []) if now - t < 10.0] + [now]
+            if len(self._dup_hits) >= 3:
+                self.duplicate_seen = now
             return
         if not p_id:
             return

@@ -490,7 +490,7 @@ async def run_play(screen, ctx):
 
         # Saat prolog tampil / menu terbuka / transisi pintu, gerak dikunci (heartbeat jaringan tetap jalan)
         dup = bool(network and time.time() - getattr(network, "duplicate_seen", 0.0) < 8.0)
-        blocked = bool(hud.blocking or fade or picker or over_ui or dup or chat.open or qui.info_open)
+        blocked = bool(hud.blocking or fade or picker or over_ui or chat.open or qui.info_open)   # duplikat akun hanya peringatan, tidak mengunci gerak
         keys = play_ui.NoKeys() if blocked else pygame.key.get_pressed()
         fxs = flow.quests.fx.get(str(my_uid), ()) if (flow and flow.phase == "night") else ()
         player.speed_mult = Q.SPEED_MULT if "speed" in fxs else 1.0
