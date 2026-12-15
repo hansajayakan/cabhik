@@ -12,6 +12,7 @@ from core import gameflow as gf
 from core import roles as R
 from core import quests as Q
 from core import xp as XP
+from core.audio import AUDIO
 from core import quest_ui
 from core.player import jump_z, JUMP_DUR
 from core.touch_controls import TouchControls
@@ -82,6 +83,7 @@ async def run_play(screen, ctx):
     last_reconnect = 0.0                    # kapan terakhir memaksa sambung ulang channel game
     quit_seen = set(flow.quit) if flow else set()
     night_t = 0.0                           # 0 = siang ... 1 = malam penuh (dihaluskan)
+    last_z = 0.0
     picker = None                           # PickList (daftar nama) yang sedang terbuka
     picker_kind = None                      # "use" (kemampuan malam) / "vote"
     over_ui = None                          # layar akhir (pemenang) setelah game selesai
@@ -130,6 +132,10 @@ async def run_play(screen, ctx):
         return "Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal")
     hud.menu.quality_cb = toggle_quality
     play_ui.PlayHUD.badge_hidden = True                 # peran disembunyikan sejak awal (karakter tampak seperti warga)
+    def toggle_sound():
+        return "Suara: Mati" if AUDIO.toggle_mute() else "Suara: Nyala"
+    hud.menu.sound_cb = toggle_sound
+    hud.menu.sound_label = lambda: "Suara: Mati" if AUDIO.mute else "Suara: Nyala"
     hud.menu.skip_ok = lambda: bool(flow and flow.can_propose_skip())
 
     def propose_skip():
@@ -426,6 +432,16 @@ async def run_play(screen, ctx):
             flow.update()
             for eff in flow.pop_effects():
                 kind = eff[0]
+                snd = {"night": "night", "dawn": "dawn", "vote": "vote", "quest_fx": "reward", "sabotage": "sabotage",
+                       "veto_ask": "popup", "skip_ask": "popup", "vote_result": "vote"}.get(kind)
+                if kind == "dead" and my_uid in eff[1]:
+                    snd = "death"
+                elif kind == "use_result":
+                    snd = "kill" if (eff[1].get("role") == "cindaku" and eff[1].get("ok")) else "ability"
+                elif kind == "over" and flow.win:
+                    snd = "win" if flow.win["side"] == XP.team_of(flow.my_role) else "lose"
+                if snd:
+                    AUDIO.play(snd)
                 if kind == "dead":
                     for uid in eff[1]:
                         if houses:
@@ -581,11 +597,18 @@ async def run_play(screen, ctx):
         player.move(keys, near, cur.width, cur.height, dt, axis=axis)
 
         qp = Q.active_points(qpoints, flow.quests.seed) if (flow and flow.quests.active) else qpoints   # titik aktif malam ini
+        if player.z > 0 and last_z <= 0:
+            AUDIO.play("jump", 0.7)
+        last_z = player.z
+        AUDIO.music("night" if (flow and flow.phase == "night") else "day")
+
         # --- Quest malam: titik terdekat & tombol kerja (F atau tombol sentuh, ditahan)
         work_down = (not blocked) and (keys[pygame.K_f] or touch.held("work"))
         for msg in qui.update(flow, my_uid, qp, (player.hitbox.centerx, player.hitbox.bottom), dt, work_down,
                               scene == "village" and not player.ghost and fade is None):
             hud.menu.say(msg, 2.2)
+        while qui.sfx:
+            AUDIO.play(qui.sfx.pop(0))
 
         # --- Pintu: masuk rumah sendiri (desa) / keluar rumah (dalam rumah)
         if fade is None and not hud.blocking and not player.ghost:

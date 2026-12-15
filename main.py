@@ -7,6 +7,7 @@ import pygame
 
 from core.camera import Camera
 from core import web_bridge
+from core import audio
 from core.tilemap import load_map_async
 
 # Import layar-layar
@@ -76,6 +77,8 @@ async def main():
         "obstacles": [],
         "quality": web_bridge.pref_get("quality", "normal"),     # "normal" | "low" (Settings)
     }
+
+    audio.AUDIO.init()
 
     # Router perpindahan layar
     while ctx["state"] != "QUIT":

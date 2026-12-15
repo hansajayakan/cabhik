@@ -20,6 +20,20 @@ ICON_COLORS = {
     "flint": (170, 175, 190), "herb": (90, 210, 110), "amulet": (190, 120, 235), "lantern": (255, 175, 70),
     "mappiece": (225, 200, 150), "pouch": (170, 120, 80), "bonfire": (255, 130, 50),
 }
+HOLD_SFX = {"wood": "chop", "water": "splash", "twig": "rustle", "straw": "rustle", "herb": "rustle", "flint": "spark"}
+
+
+def done_sfx(task):
+    """Efek suara saat satu tugas selesai."""
+    if task["what"] == "sabotage":
+        return "sabotage"
+    if task["what"] == "deliver":
+        return "ignite" if "Nyalakan" in task["label"] else "deliver"
+    if task["what"] == "get":
+        return HOLD_SFX.get(task["pt_kind"], "pickup")
+    return "pickup"
+
+
 BONFIRE_SCALE = 2          # sama dengan MAP_SCALE peta
 
 
@@ -81,6 +95,8 @@ class QuestUI:
         self._glow = {}
         self._frames = None
         self.toasts = []
+        self.sfx = []                 # nama efek suara yang menunggu diputar layar game
+        self._tick = 0.0
 
     # ------------------------------------------------------------ gambar bantu
     def icon(self, kind, size):
@@ -215,9 +231,14 @@ class QuestUI:
                 self.toasts.append((task["blocked"], time.time() + 2.0))
             return msgs
         self.hold_t += dt
+        self._tick -= dt
+        if self._tick <= 0 and task["pt_kind"] in ("wood", "water", "twig", "straw", "herb", "flint"):
+            self._tick = 0.55 if task["pt_kind"] == "wood" else 0.8
+            self.sfx.append(HOLD_SFX.get(task["pt_kind"], "rustle"))        # bunyi selama menahan tombol kerja
         if self.hold_t >= task["hold"]:
             self.hold_t = 0.0
             self._lock = True
+            self.sfx.append(done_sfx(task))
             flow.quest_act(task["what"], task["key"], best["pt"])
             msgs.append("Sabotase dilakukan." if task["what"] == "sabotage" else "%s: selesai." % task["label"])
         return msgs

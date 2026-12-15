@@ -22,6 +22,7 @@ from core import web_bridge
 from core import menu_ui as ui
 from core import roles as R
 from core import xp as XP
+from core.audio import AUDIO
 from core.play_ui import wrap_text as play_wrap
 from core.lobby import LobbyManager, make_code
 from core.network import NetworkManager
@@ -284,6 +285,7 @@ class MenuScreen:
     HOST_ONLY = ("lobby_roles", "roles_done", "roles_reset", "lobby_start")
 
     def _action(self, name):
+        AUDIO.play("click")
         # Pengaturan room & Start HANYA untuk host (pemain biasa tidak boleh walau tombolnya entah bagaimana terklik)
         if (name in self.HOST_ONLY or name.startswith(("role_minus:", "role_plus:"))) and not self.dialog_is_host():
             return
@@ -301,6 +303,18 @@ class MenuScreen:
             web_bridge.pref_set("quality", q)
             web_bridge.reset_fit()
             self._say("Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal"), ui.WHITE)
+        elif name == "mus_minus":
+            AUDIO.set_music(AUDIO.vol_music - 1)
+        elif name == "mus_plus":
+            AUDIO.set_music(AUDIO.vol_music + 1)
+        elif name == "sfx_minus":
+            AUDIO.set_sfx(AUDIO.vol_sfx - 1)
+            AUDIO.play("click")
+        elif name == "sfx_plus":
+            AUDIO.set_sfx(AUDIO.vol_sfx + 1)
+            AUDIO.play("click")
+        elif name == "set_mute":
+            AUDIO.toggle_mute()
         elif name == "set_close":
             self.dialog = None
         elif name in ("shop", "social"):
@@ -598,7 +612,7 @@ class MenuScreen:
     # ---- dialog: pengaturan
     def _draw_settings(self, screen, W, H):
         u, k, ks, px = self.m
-        rect = self._dialog_rect(W, H, 460, 340)
+        rect = self._dialog_rect(W, H, 460, 380)
         th = ui.text_h(k)
         header_h = th + int(30 * u)
         footer_h = int(38 * u) + int(28 * u)
@@ -606,13 +620,37 @@ class MenuScreen:
         ui.draw_text(screen, "Settings", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
         pad = int(20 * u)
         low = self.ctx.get("quality", "normal") == "low"
-        ui.draw_text(screen, "Kualitas grafis", k, ui.GRAY, (area.x + pad, area.y + pad))
-        btn = pygame.Rect(area.x + pad, area.y + pad + th + int(10 * u), area.w - pad * 2, int(42 * u))
-        ui.draw_mc_button(screen, btn, "Rendah (ringan)" if low else "Normal", k, hover=self._hover("set_quality"))
+        rh, gap = int(40 * u), int(12 * u)
+        y = area.y + pad
+        lab_w = int(area.w * 0.34)
+        ctl_x, ctl_w = area.x + pad + lab_w, area.w - pad * 2 - lab_w
+
+        def row(label):
+            ui.draw_text(screen, label, ks, ui.GRAY, (area.x + pad, y + rh // 2 - ui.text_h(ks) // 2))
+
+        row("Grafis")
+        btn = pygame.Rect(ctl_x, y, ctl_w, rh)
+        ui.draw_mc_button(screen, btn, "Rendah (ringan)" if low else "Normal", ks, hover=self._hover("set_quality"))
         self._reg("set_quality", btn)
-        note = "Pilih Rendah bila game terasa lag di HP. Berlaku langsung."
-        for i, ln in enumerate(play_wrap(note, ks, area.w - pad * 2)):
-            ui.draw_text(screen, ln, ks, ui.GRAY, (area.x + pad, btn.bottom + int(12 * u) + i * (ui.text_h(ks) + int(3 * u))))
+        y += rh + gap
+        for key, label, val in (("mus", "Musik", AUDIO.vol_music), ("sfx", "Efek suara", AUDIO.vol_sfx)):
+            row(label)
+            sq = rh
+            minus = pygame.Rect(ctl_x, y, sq, sq)
+            plus = pygame.Rect(ctl_x + ctl_w - sq, y, sq, sq)
+            ui.draw_mc_button(screen, minus, "-", k, hover=self._hover(key + "_minus"))
+            ui.draw_mc_button(screen, plus, "+", k, hover=self._hover(key + "_plus"))
+            self._reg(key + "_minus", minus, val > 0)
+            self._reg(key + "_plus", plus, val < 10)
+            bar = pygame.Rect(minus.right + int(10 * u), y + rh // 2 - int(6 * u), plus.x - minus.right - int(20 * u), int(12 * u))
+            pygame.draw.rect(screen, (0, 0, 0), bar.inflate(4, 4))
+            pygame.draw.rect(screen, (60, 45, 30), bar)
+            pygame.draw.rect(screen, (110, 200, 110) if not AUDIO.mute else (120, 120, 120), (bar.x, bar.y, int(bar.w * val / 10.0), bar.h))
+            y += rh + gap
+        row("Suara")
+        btn = pygame.Rect(ctl_x, y, ctl_w, rh)
+        ui.draw_mc_button(screen, btn, "Mati" if AUDIO.mute else "Nyala", ks, hover=self._hover("set_mute"))
+        self._reg("set_mute", btn)
         self._footer_buttons(screen, footer, [("set_close", "Tutup", True, None)])
 
     # ---- dialog: buat room
@@ -864,6 +902,7 @@ async def run_menu(screen, ctx):
     user_id = ctx.get("user_id") or f"user_{username}"
     ctx["user_id"] = user_id
 
+    AUDIO.music("day")                                  # lagu menu = lagu siang
     lobby = LobbyManager(username, user_id)
     lobby.watch()
     menu = MenuScreen(ctx, lobby)
