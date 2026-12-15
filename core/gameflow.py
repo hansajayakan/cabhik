@@ -443,13 +443,20 @@ class GameFlow:
             if target and voter not in self.dead and target not in self.dead:
                 w = MAYOR_VOTE_WEIGHT if self.roles.get(voter) == "mayor" else 1
                 tally[target] = tally.get(target, 0) + w
-        out = None
+        # Tersingkir hanya bila suaranya LEBIH dari 50% dari seluruh suara pemain hidup (suara Kades dihitung
+        # sesuai bobotnya); tepat 50%, seri, atau kurang = tidak ada yang tersingkir.
+        total = sum(MAYOR_VOTE_WEIGHT if self.roles.get(u) == "mayor" else 1 for u in self.roles if u not in self.dead)
+        out, why = None, "none"
         if tally:
             top = max(tally.values())
             winners = [t for t, n in tally.items() if n == top]
-            if len(winners) == 1:
+            if len(winners) > 1:
+                why = "tie"
+            elif top * 2 > total:
                 out = winners[0]
-        h["vres"] = {"cycle": h["cycle"], "target": out, "tally": tally}
+            else:
+                why = "minor"
+        h["vres"] = {"cycle": h["cycle"], "target": out, "tally": tally, "why": why, "need": total // 2 + 1}
         if out:
             self.dead.add(out)
             self.pub_dead = set(self.dead)

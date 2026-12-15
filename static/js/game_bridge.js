@@ -459,10 +459,10 @@ window.CABHIK_XP_JSON = null;        // {"status":"pending|ok|err","xp","level",
 window.cabhikLoadStats = async function (userId) {
     window.CABHIK_STATS_JSON = null;
     try {
-        const { data, error } = await sb.from('player_stats').select('xp, level, total_matches, total_wins').eq('id', userId).maybeSingle();
+        const { data, error } = await sb.from('player_stats').select('xp, level, coins, total_matches, total_wins').eq('id', userId).maybeSingle();
         if (error) throw error;
         const d = data || {};
-        window.CABHIK_STATS_JSON = JSON.stringify({ xp: d.xp || 0, level: d.level || 1, matches: d.total_matches || 0, wins: d.total_wins || 0 });
+        window.CABHIK_STATS_JSON = JSON.stringify({ xp: d.xp || 0, level: d.level || 1, coins: d.coins || 0, matches: d.total_matches || 0, wins: d.total_wins || 0 });
     } catch (e) {
         console.warn('[CABHIK] statistik gagal dimuat:', e && e.message);
         window.CABHIK_STATS_JSON = JSON.stringify({ xp: 0, level: 1, matches: 0, wins: 0, err: true });
@@ -487,13 +487,13 @@ window.cabhikRename = async function (userId, newName) {
     }
 };
 
-window.cabhikAwardXp = async function (gameId, xp, win) {
+window.cabhikAwardXp = async function (gameId, xp, win, coins) {
     window.CABHIK_XP_JSON = JSON.stringify({ status: 'pending' });
     for (let i = 0; i < 3; i++) {                     // ulangi bila jaringan putus sebentar
         try {
-            const { data, error } = await sb.rpc('award_xp', { p_game: String(gameId), p_xp: Math.round(xp), p_win: !!win });
+            const { data, error } = await sb.rpc('award_xp', { p_game: String(gameId), p_xp: Math.round(xp), p_win: !!win, p_coins: Math.round(coins || 0) });
             if (error) throw error;
-            window.CABHIK_XP_JSON = JSON.stringify({ status: 'ok', xp: data.xp, level: data.level, dup: !!data.dup });
+            window.CABHIK_XP_JSON = JSON.stringify({ status: 'ok', xp: data.xp, level: data.level, coins: data.coins || 0, dup: !!data.dup });
             return;
         } catch (e) {
             if (i === 2) {

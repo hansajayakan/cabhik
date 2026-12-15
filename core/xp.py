@@ -54,3 +54,32 @@ def level_info(total_xp):
         left -= need_for(lvl)
         lvl += 1
     return lvl, left, need_for(lvl)
+
+
+# ---- KOIN (skala ribuan; untuk Shop nanti). Struktur sama dengan XP ----
+WIN_COIN = {"warga": 1000, "cindaku": 2000}
+LOSE_COIN = {"warga": 300, "cindaku": 500}
+ITEM_COIN = 75
+IGNITE_COIN = 150
+SIDE_COIN = 300
+SABOTAGE_COIN = 200
+KILL_COIN = 300
+MAX_COIN = 8000                               # batas per game (sama dengan batas di SQL)
+
+_XP_PER = {"items": ITEM_XP, "ignite": IGNITE_XP, "side": SIDE_XP, "sab": SABOTAGE_XP, "kill": KILL_XP}
+_COIN_PER = {"items": ITEM_COIN, "ignite": IGNITE_COIN, "side": SIDE_COIN, "sab": SABOTAGE_COIN, "kill": KILL_COIN}
+_LABEL = {"items": "Bahan api disetor", "ignite": "Menyalakan api", "side": "Quest sampingan",
+          "sab": "Sabotase", "kill": "Membunuh di malam hari"}
+_KEYS = {"warga": ("items", "ignite", "side"), "cindaku": ("sab", "kill")}
+
+
+def reward(role, win, stats):
+    """([(label, xp, koin)], total_xp, total_koin) untuk satu pemain di akhir game."""
+    t = team_of(role)
+    stats = stats or {}
+    rows = [("Menang" if win else "Kalah", (WIN_XP if win else LOSE_XP)[t], (WIN_COIN if win else LOSE_COIN)[t])]
+    for key in _KEYS[t]:
+        n = int(stats.get(key, 0))
+        if n > 0:
+            rows.append(("%s x%d" % (_LABEL[key], n), n * _XP_PER[key], n * _COIN_PER[key]))
+    return rows, min(MAX_XP, sum(r[1] for r in rows)), min(MAX_COIN, sum(r[2] for r in rows))

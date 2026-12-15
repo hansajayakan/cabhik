@@ -46,10 +46,14 @@ def dawn_lines(dead_names):
     return [(NARATOR, "Pagi telah tiba... Kabar buruk, " + ", ".join(dead_names) + " ditemukan tewas semalam.")]
 
 
-def vote_lines(name, votes):
+def vote_lines(name, votes, why=None, need=0):
     if name:
         return [(NARATOR, "Warga telah memutuskan: %s dikeluarkan dari desa dengan %d suara." % (name, votes))]
-    return [(NARATOR, "Suara seri atau tidak ada yang memilih. Tidak ada yang dikeluarkan hari ini.")]
+    if why == "tie":
+        return [(NARATOR, "Suara seri. Tidak ada yang dikeluarkan hari ini.")]
+    if why == "minor":
+        return [(NARATOR, "Tidak ada yang mendapat lebih dari separuh suara. Tidak ada yang dikeluarkan hari ini.")]
+    return [(NARATOR, "Tidak ada yang memilih. Tidak ada yang dikeluarkan hari ini.")]
 
 
 def seer_lines(name, role_name):
@@ -321,8 +325,8 @@ class GameOver:
         rh = ui.text_h(ks) + int(8 * u)
         cx = W // 2
         if self.xp and W >= 700:
-            cx = int(W * 0.30)
-            self._draw_xp(screen, int(W * 0.62), y, int(W * 0.34), u, ks)
+            cx = int(W * 0.26)
+            self._draw_xp(screen, int(W * 0.50), y, int(W * 0.46), u, ks)
         for name, role, alive, is_c, quit_ in self.rows:
             if y + rh > self.btn.top - 6:
                 break
@@ -334,7 +338,7 @@ class GameOver:
                           hover=self.btn.collidepoint(pygame.mouse.get_pos()))
 
     def _draw_xp(self, screen, x, y, w, u, ks):
-        rows, total = self.xp
+        rows, total, coins = self.xp
         lh = ui.text_h(ks) + int(6 * u)
         h = (len(rows) + 4) * lh + int(16 * u)
         r = pygame.Rect(x, y, w, h)
@@ -342,23 +346,30 @@ class GameOver:
         bg.fill((0, 0, 0, 170))
         screen.blit(bg, r.topleft)
         pygame.draw.rect(screen, (150, 120, 60), r, 2)
+        pad = int(10 * u)
+        cx_xp, cx_coin = r.right - pad - int(w * 0.30), r.right - pad          # kolom XP dan Koin (rata kanan)
         yy = r.y + int(8 * u)
-        screen.blit(ui.text_surf("XP DIDAPAT", ks, ui.GOLD, ui.SHADOW), (r.x + int(10 * u), yy))
+        screen.blit(ui.text_surf("HADIAH", ks, ui.GOLD, ui.SHADOW), (r.x + pad, yy))
+        for txt, cx in (("XP", cx_xp), ("Koin", cx_coin)):
+            t = ui.text_surf(txt, ks, ui.GOLD, ui.SHADOW)
+            screen.blit(t, (cx - t.get_width(), yy))
         yy += lh
-        for label, val in rows:
-            screen.blit(ui.text_surf(label, ks, ui.WHITE, ui.SHADOW), (r.x + int(10 * u), yy))
-            v = ui.text_surf("+%d" % val, ks, ui.GREEN, ui.SHADOW)
-            screen.blit(v, (r.right - int(10 * u) - v.get_width(), yy))
+        label_w = cx_xp - r.x - pad * 3 - int(w * 0.12)
+
+        def line(label, a, b, col_l, col_v):
+            screen.blit(ui.text_surf(ui.clip_text(label, ks, label_w), ks, col_l, ui.SHADOW), (r.x + pad, yy))
+            for val, cx in ((a, cx_xp), (b, cx_coin)):
+                v = ui.text_surf(val, ks, col_v, ui.SHADOW)
+                screen.blit(v, (cx - v.get_width(), yy))
+        for label, xp_, coin in rows:
+            line(label, "+%d" % xp_, "+%d" % coin, ui.WHITE, ui.GREEN)
             yy += lh
-        t = ui.text_surf("Total", ks, ui.GOLD, ui.SHADOW)
-        screen.blit(t, (r.x + int(10 * u), yy))
-        v = ui.text_surf("+%d XP" % total, ks, ui.GOLD, ui.SHADOW)
-        screen.blit(v, (r.right - int(10 * u) - v.get_width(), yy))
+        line("Total", "+%d" % total, "+%d" % coins, ui.GOLD, ui.GOLD)
         yy += lh
-        note = {"wait": "Menyimpan ke akun...", "err": "Gagal menyimpan XP (cek koneksi)",
-                "local": "Mode lokal: XP tidak disimpan"}.get(self.xp_state, "")
+        note = {"wait": "Menyimpan ke akun...", "err": "Gagal menyimpan (cek koneksi)",
+                "local": "Mode lokal: tidak disimpan"}.get(self.xp_state, "")
         if self.xp_state == "ok" and self.level:
             note = "Level %d  (%d/%d XP)" % self.level
         if note:
             col = ui.GREEN if self.xp_state == "ok" else (ui.RED if self.xp_state == "err" else ui.GRAY)
-            screen.blit(ui.text_surf(ui.clip_text(note, ks, w - int(20 * u)), ks, col, ui.SHADOW), (r.x + int(10 * u), yy))
+            screen.blit(ui.text_surf(ui.clip_text(note, ks, w - pad * 2), ks, col, ui.SHADOW), (r.x + pad, yy))

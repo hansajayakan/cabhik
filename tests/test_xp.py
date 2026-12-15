@@ -18,6 +18,14 @@ def test_compute_weights():
     assert XP.compute("cindaku", True, {"kill": 99})[1] == XP.MAX_XP
 
 
+def test_coins():
+    rows, xp, coins = XP.reward("villager", True, {"items": 4, "ignite": 1, "side": 1})
+    assert coins == 1000 + 4 * 75 + 150 + 300 and xp == XP.compute("villager", True, {"items": 4, "ignite": 1, "side": 1})[1]
+    assert XP.reward("cindaku", False, {"sab": 2, "kill": 1})[2] == 500 + 400 + 300
+    assert XP.reward("cindaku", True, {"kill": 99})[2] == XP.MAX_COIN
+    assert XP.reward("seer", False, None)[2] == 300
+
+
 def test_levels():
     assert XP.level_info(0) == (1, 0, 100)
     assert XP.level_info(99) == (1, 99, 100)

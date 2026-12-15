@@ -506,6 +506,8 @@ class MenuScreen:
         pygame.draw.rect(screen, (110, 200, 110), (bar.x, bar.y, int(bar.w * into / float(need)), bar.h))
         xs = ui.text_surf("%d/%d XP" % (into, need), ks, ui.WHITE, ui.SHADOW)
         screen.blit(xs, (bar.right + int(8 * u), y2 + (lv.get_height() - xs.get_height()) // 2))
+        cn = ui.text_surf("Koin: %s" % format(int(self.stats.get("coins", 0)), ","), ks, ui.GOLD, ui.SHADOW)
+        screen.blit(cn, (x, y2 + lv.get_height() + int(6 * u)))
 
     def _dialog_rect(self, W, H, want_w, want_h):
         u = self.m[0]

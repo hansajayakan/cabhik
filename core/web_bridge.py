@@ -256,8 +256,8 @@ def rename_result():
     return _js_json("CABHIK_RENAME_JSON")
 
 
-def award_xp(game_id, xp, win):
-    js_call("cabhikAwardXp", str(game_id), int(xp), bool(win))
+def award_xp(game_id, xp, win, coins=0):
+    js_call("cabhikAwardXp", str(game_id), int(xp), bool(win), int(coins))
 
 
 def xp_result():

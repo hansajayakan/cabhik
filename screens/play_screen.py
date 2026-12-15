@@ -426,7 +426,7 @@ async def run_play(screen, ctx):
                     if res.get("target"):
                         hud.say(night_ui.vote_lines(flow.name(res["target"]), res["tally"].get(res["target"], 0)))
                     else:
-                        hud.say(night_ui.vote_lines(None, 0))
+                        hud.say(night_ui.vote_lines(None, 0, res.get("why")))
                 elif kind == "over":
                     chat.clear()
                     ctx["game_ad"] = None
@@ -434,10 +434,10 @@ async def run_play(screen, ctx):
                     over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
                     if my_uid not in flow.quit and flow.win:           # XP akun: hanya bila game selesai dan aku tidak keluar
                         won = flow.win["side"] == XP.team_of(flow.my_role)
-                        over_ui.xp = XP.compute(flow.my_role, won, flow.stats.get(str(my_uid)))
+                        over_ui.xp = XP.reward(flow.my_role, won, flow.stats.get(str(my_uid)))
                         if web_bridge.IS_WEB and flow.gid:
                             over_ui.xp_state = "wait"
-                            web_bridge.award_xp(flow.gid, over_ui.xp[1], won)
+                            web_bridge.award_xp(flow.gid, over_ui.xp[1], won, over_ui.xp[2])
                         else:
                             over_ui.xp_state = "local"
                     picker = None
@@ -826,7 +826,7 @@ async def run_play(screen, ctx):
             if res and res.get("status") == "ok":
                 over_ui.xp_state = "ok"
                 over_ui.level = XP.level_info(res["xp"])
-                ctx["stats"], ctx["stats_loaded"] = {"xp": res["xp"], "level": res["level"]}, True
+                ctx["stats"], ctx["stats_loaded"] = {"xp": res["xp"], "level": res["level"], "coins": res.get("coins", 0)}, True
             elif res and res.get("status") == "err":
                 over_ui.xp_state = "err"
                 ctx["stats_loaded"] = False
