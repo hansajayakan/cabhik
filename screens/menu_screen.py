@@ -131,6 +131,12 @@ class MenuScreen:
         if self.user_id not in roles:
             self._say("Game ini sedang berlangsung dan kamu bukan pesertanya.", ui.YELLOW, 3.0)
             return
+        if self.user_id in (room.get("left") or []):
+            self._say("Kamu sudah keluar dari game ini, jadi tidak bisa masuk lagi.", ui.YELLOW, 3.5)
+            return
+        if room.get("over"):
+            self._say("Game ini sudah selesai.", ui.YELLOW, 3.0)
+            return
         self.room = dict(room)
         self.start_names = room.get("names") or {}
         self.rejoin = True
@@ -173,6 +179,8 @@ class MenuScreen:
         return self._start_error() is None
 
     def _start(self):
+        if not self.dialog_is_host():
+            return
         err = self._start_error()
         if err:
             self._say(err, ui.YELLOW, 3.0)
@@ -184,6 +192,8 @@ class MenuScreen:
 
     # ---- konfigurasi role (host)
     def _set_role(self, rid, delta):
+        if not self.dialog_is_host():
+            return
         n = len(self.members)
         cfg = R.to_manual(self.role_cfg, n)
         if rid == "cindaku":
@@ -197,6 +207,8 @@ class MenuScreen:
         self.lobby.set_config(cfg)
 
     def _reset_roles(self):
+        if not self.dialog_is_host():
+            return
         self.role_cfg = R.default_config()
         self.lobby.set_config(self.role_cfg)
 
@@ -210,7 +222,12 @@ class MenuScreen:
                 return m["cfg"]
         return None
 
+    HOST_ONLY = ("lobby_roles", "roles_done", "roles_reset", "lobby_start")
+
     def _action(self, name):
+        # Pengaturan room & Start HANYA untuk host (pemain biasa tidak boleh walau tombolnya entah bagaimana terklik)
+        if (name in self.HOST_ONLY or name.startswith(("role_minus:", "role_plus:"))) and not self.dialog_is_host():
+            return
         if name == "play":
             self.dialog = "rooms"
             self.room_scroll = 0
@@ -290,6 +307,11 @@ class MenuScreen:
 
     # ------------------------------------------------------------ update
     def update(self):
+        if self.dialog == "roles" and not self.dialog_is_host():
+            self.dialog = "lobby"
+        msg = self.ctx.pop("menu_toast", None)
+        if msg:
+            self._say(msg, ui.YELLOW, 4.0)
         self.rooms = self.lobby.get_rooms()
         if self.dialog in ("lobby", "roles"):
             self.members = self.lobby.get_members()
@@ -553,7 +575,9 @@ class MenuScreen:
         self._footer_buttons(screen, footer, specs)
 
     def dialog_is_host(self):
-        return bool(self.room) and self.room.get("host_id") == self.user_id
+        """Host sungguhan = yang MEMBUAT room ini di sesi ini (lobby.is_host) DAN id-nya tercatat sebagai host."""
+        return bool(self.room) and bool(getattr(self.lobby, "is_host", False)) \
+            and self.room.get("host_id") == self.user_id
 
     # ---- dialog: atur role (host)
     def _draw_roles(self, screen, W, H):
@@ -650,6 +674,7 @@ async def _begin_game(menu, ctx, lobby, username, user_id):
     network = NetworkManager(SUPABASE_URL, SUPABASE_KEY, room_id=code)
     network.my_id = f"user_{username}"
     network.display_name = username      # nama di atas kepala = username saat daftar
+    ctx["flow"] = None
     await network.connect(username)
     network.my_id = user_id              # id jaringan = id pemain di daftar role/rumah (agar serangan bisa menemukan targetnya)
     player = Player(100, 100, network_manager=network, role=role)
@@ -673,9 +698,11 @@ async def _begin_game(menu, ctx, lobby, username, user_id):
 
     # Tetap tampilkan room di daftar sebagai "Sedang bermain" supaya pemain yang terputus bisa masuk kembali
     room = menu.room or {}
-    lobby.advertise_game({"code": code, "name": room.get("name", "Room"), "host": room.get("host", ""),
-                          "host_id": host_id, "max": room.get("max", len(roles)), "count": len(roles),
-                          "started": True, "roles": roles, "names": names, "ts": int(time.time() * 1000)})
+    ad = {"code": code, "name": room.get("name", "Room"), "host": room.get("host", ""),
+          "host_id": host_id, "max": room.get("max", len(roles)), "count": len(roles),
+          "started": True, "roles": roles, "names": names, "left": list(room.get("left") or []), "ts": int(time.time() * 1000)}
+    ctx["game_ad"] = ad
+    lobby.advertise_game(ad)
 
     ctx["network"] = network
     ctx["player"] = player

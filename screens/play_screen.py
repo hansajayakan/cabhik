@@ -16,6 +16,14 @@ async def _leave_game(ctx, network, player):
     """Pemain menekan Exit di menu game: keluar dari room & kembali ke lobby
     (menu utama dengan dialog Room List terbuka)."""
     web_bridge.log("run_play: Exit -> kembali ke lobby")
+    flow = ctx.get("flow")
+    if flow and not flow.over and flow.started and not getattr(flow, "rejoin_denied", False):
+        try:
+            flow.leave()                    # keluar permanen: dianggap tewas, tidak bisa masuk lagi
+            await asyncio.sleep(0.15)
+            flow.send({"e": "quit", "uid": flow.me})       # kirim dua kali (cadangan bila paket pertama hilang)
+        except Exception:
+            pass
     if network:
         try:
             # kabari pemain lain supaya sprite kita langsung hilang
@@ -38,6 +46,9 @@ async def _leave_game(ctx, network, player):
         pass
     ctx["network"] = None
     ctx["player"] = None
+    ctx["flow"] = None
+    ctx["houses"] = None
+    ctx["game_ad"] = None
     ctx["open_dialog"] = "rooms"    # dibaca run_menu
     ctx["state"] = "MENU"
 
@@ -61,6 +72,9 @@ async def run_play(screen, ctx):
     if flow and network:                    # daftar pemain online -> dipakai bila host macet & perlu diganti
         flow.peers = lambda: [u for u, d in network.other_players.items()
                               if time.time() - d.get("last_update", 0) < 12]
+    t_start = time.time()
+    last_reconnect = 0.0                    # kapan terakhir memaksa sambung ulang channel game
+    quit_seen = set(flow.quit) if flow else set()
     night_t = 0.0                           # 0 = siang ... 1 = malam penuh (dihaluskan)
     picker = None                           # PickList (daftar nama) yang sedang terbuka
     picker_kind = None                      # "use" (kemampuan malam) / "vote"
@@ -117,6 +131,25 @@ async def run_play(screen, ctx):
     if my_house and ctx["game_map"].doors.get(my_house):
         r0 = ctx["game_map"].doors[my_house][0]
         my_door_pt = (r0.centerx, r0.centery)
+
+    def effective_scene():
+        """Scene tujuan: kalau sedang pudar menuju rumah, anggap sudah di rumah (supaya tidak terjebak di dalam)."""
+        if fade is not None and fade.get("target"):
+            return fade["target"]
+        return scene
+
+    def advertise_state():
+        """Perbarui iklan room 'Sedang bermain' (daftar pemain yang sudah keluar & jumlah yang masih ada)."""
+        ad = ctx.get("game_ad")
+        if not ad or not flow:
+            return
+        ad["left"] = sorted(flow.quit)
+        ad["count"] = max(1, sum(1 for u in flow.roles if u not in flow.quit))
+        try:
+            import json as _json
+            web_bridge.js_call("cahikGameAdvertise", _json.dumps(ad), ctx.get("username", ""), my_uid or "")
+        except Exception:
+            pass
 
     def switch_scene(target):
         """Pindah ke scene `target` dan taruh pemain di titik yang tepat."""
@@ -296,10 +329,12 @@ async def run_play(screen, ctx):
                         if uid == my_uid:               # aku tewas -> jadi hantu
                             player.set_ghost(True)
                             hud.say([night_ui.GHOST_INTRO])
-                            if scene != "village":
+                            if effective_scene() != "village":
                                 force_to = "village"
                 elif kind == "day":
                     banner = ("Hari ke-%d" % eff[1], now)
+                    if effective_scene() != "village" and not player.ghost:
+                        force_to = "village"                 # siang: semua keluar rumah (jangan sampai ada yang terjebak)
                 elif kind == "vote":
                     banner = ("Voting hari ke-%d" % eff[1], now)
                     hud.menu.say("Diskusi dulu: Enter = chat, E = beri suara.", 4.0)
@@ -312,6 +347,8 @@ async def run_play(screen, ctx):
                         hud.say(night_ui.vote_lines(None, 0))
                 elif kind == "over":
                     chat.clear()
+                    ctx["game_ad"] = None
+                    web_bridge.js_call("cahikGameAdClear")      # game selesai: room hilang dari daftar, tidak bisa dimasuki lagi
                     over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
                     picker = None
                     hud.dialog.idx = len(hud.dialog.lines)        # tutup dialog agar layar akhir bersih
@@ -325,13 +362,13 @@ async def run_play(screen, ctx):
                         hud.menu.say("Malam tiba. Saksikan para warga dari balik bayangan.", 3.5)
                     else:
                         hud.say(night_ui.night_intro(flow.my_role))
-                        if scene == "village" and my_house and maps["house"] is not None:
+                        if effective_scene() == "village" and my_house and maps["house"] is not None:
                             force_to = "house"
                 elif kind == "dawn":
                     dn = [flow.name(u) for u in eff[1]["dead"]]
                     hud.say(night_ui.dawn_lines(dn))
                     picker = None
-                    if scene != "village" and not player.ghost:
+                    if effective_scene() != "village" and not player.ghost:
                         force_to = "village"
                 elif kind == "use_result":
                     res = eff[1]
@@ -341,6 +378,27 @@ async def run_play(screen, ctx):
                     else:
                         hud.menu.say(night_ui.result_text(res, flow.name(res["target"])), 3.5)
             player.set_ghost(not flow.alive(my_uid))
+            if flow.quit != quit_seen:                          # ada yang keluar: perbarui iklan room
+                quit_seen = set(flow.quit)
+                advertise_state()
+            if getattr(flow, "rejoin", False):
+                gone = my_uid in flow.quit
+                no_game = flow.phase == "wait" and now - t_start > 10.0
+                if gone or no_game:                              # masuk kembali ke game yang tidak ada / sudah dilarang
+                    ctx["menu_toast"] = ("Kamu sudah keluar dari game ini." if gone else
+                                         "Game itu sudah selesai atau tidak ada pemain di dalamnya.")
+                    flow.rejoin_denied = True
+                    await _leave_game(ctx, network, player)
+                    return
+            # koneksi diam-diam putus? (lama tak ada paket sama sekali padahal pemain lain seharusnya ada)
+            if network and flow.started and not flow.over and now - last_reconnect > 12.0:
+                others = [u for u in flow.roles if u != my_uid and u not in flow.dead and u not in flow.quit]
+                age = web_bridge.last_rx_age()
+                if others and age is not None and age > 14.0:
+                    last_reconnect = now
+                    web_bridge.log("sunyi %.0f dtk: sambung ulang channel game" % age)
+                    web_bridge.game_reconnect()
+                    player.last_status = None                    # kirim posisi segera setelah tersambung
             if force_to and fade is None:
                 target = "house:%s" % my_house if force_to == "house" else "village"
                 if target != scene:
@@ -563,6 +621,8 @@ async def run_play(screen, ctx):
                         night_ui.draw_action_button(screen, flow.my_role, flow.can_use(), flow.used())
                     if scene != "village":
                         night_ui.draw_hint(screen, "Malam hari. Keluar lewat pintu untuk beraksi, atau bersembunyi di sini.")
+            if web_bridge.net_state() == "reconnecting":
+                night_ui.draw_hint(screen, "Koneksi terputus, menyambung ulang...", row=2)
             if flow.sync_age() > 3.0:
                 night_ui.draw_hint(screen, "Menunggu pengatur permainan... (%d dtk)" % int(flow.sync_age()), row=1)
             night_ui.draw_banner(screen, banner[0], now - banner[1]) if banner[0] else None

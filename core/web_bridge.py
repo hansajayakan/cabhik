@@ -181,3 +181,32 @@ def poll_incoming():
     """Kosongkan antrean window.cahikIncoming, kembalikan sebagai list of dict.
     Dipanggil sekali per frame dari NetworkManager saat IS_WEB."""
     return poll_queue("cahikIncoming")
+
+# ----------------------------------------------------------------------
+# Kesehatan koneksi room game
+# ----------------------------------------------------------------------
+def net_state():
+    """'ok' | 'reconnecting' | 'off' (di desktop selalu 'ok')."""
+    if not IS_WEB:
+        return "ok"
+    return js_get("cahikNetState") or "off"
+
+
+def last_rx_age():
+    """Detik sejak paket realtime terakhir dari pemain lain (None bila belum ada info)."""
+    if not IS_WEB:
+        return None
+    raw = js_get("cahikLastRx")
+    try:
+        ms = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if ms <= 0:
+        return None
+    import time as _t
+    return max(0.0, _t.time() - ms / 1000.0)
+
+
+def game_reconnect():
+    """Bangun ulang channel room game (koneksi diam-diam putus)."""
+    js_call("cahikGameReconnect")

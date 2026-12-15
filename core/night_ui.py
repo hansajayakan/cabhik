@@ -283,7 +283,7 @@ class GameOver:
         self.rows = []
         for u in sorted(flow.roles, key=lambda x: flow.name(x).lower()):
             self.rows.append((flow.name(u), role_names.get(flow.roles[u], flow.roles[u]), flow.alive(u),
-                              flow.roles[u] == "cindaku"))
+                              flow.roles[u] == "cindaku", u in getattr(flow, "quit", ())))
         self.btn = pygame.Rect(0, 0, 0, 0)
         self.t0 = pygame.time.get_ticks()
 
@@ -314,10 +314,10 @@ class GameOver:
         screen.blit(t, t.get_rect(midtop=(W // 2, int(H * 0.08))))
         y = int(H * 0.08) + t.get_height() + int(18 * u)
         rh = ui.text_h(ks) + int(8 * u)
-        for name, role, alive, is_c in self.rows:
+        for name, role, alive, is_c, quit_ in self.rows:
             if y + rh > self.btn.top - 6:
                 break
-            line = "%s  -  %s%s" % (name, role, "" if alive else "  (tewas)")
+            line = "%s  -  %s%s" % (name, role, "" if alive else ("  (keluar)" if quit_ else "  (tewas)"))
             s = ui.text_surf(line, ks, (230, 110, 110) if is_c else (ui.WHITE if alive else ui.GRAY), ui.SHADOW)
             screen.blit(s, s.get_rect(midtop=(W // 2, y)))
             y += rh

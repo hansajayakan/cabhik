@@ -116,18 +116,32 @@ class Player(pygame.sprite.Sprite):
         # ==========================================================
         # KIRIM POSISI KE JARINGAN: titik KAKI (tengah-bawah hitbox)
         #   - Status berubah -> kirim langsung
-        #   - Bergerak       -> max 1x tiap 80ms
-        #   - Idle           -> heartbeat tiap 5 detik
+        #   - Bergerak       -> tiap 150-450 ms (tergantung jumlah pemain)
+        #   - Idle           -> heartbeat tiap 3 detik
         # ==========================================================
         current_status = self.status if is_moving else "idle"
         current_time = pygame.time.get_ticks()
+        since = current_time - self.last_send_time
+        nm = self.network_manager
+        peers = len(getattr(nm, "other_players", ()) or ()) if nm else 0
+        # Kuota Realtime Supabase terbatas: makin banyak pemain, makin jarang kirim posisi
+        # (penerima menghaluskan gerak sendiri lewat lerp). 1 lawan = 150 ms ... 9 lawan = ~430 ms.
+        move_gap = min(450, max(150, 110 + 35 * peers))
+        if self.ghost:
+            move_gap *= 2                    # hantu hanya terlihat sesama hantu
         should_send = False
 
-        if current_status != self.last_status:
+        if self.last_status is None:
+            should_send = True               # ganti scene / jadi hantu: kabari semua sekarang juga
+        elif self.scene.startswith("house"):
+            # Rumah bersifat pribadi: tidak ada orang lain yang bisa melihatku di dalam,
+            # cukup "detak jantung" agar tidak dianggap keluar.
+            should_send = since > 2500
+        elif current_status != self.last_status:
+            should_send = since > 60
+        elif current_status != "idle" and since > move_gap:
             should_send = True
-        elif current_status != "idle" and (current_time - self.last_send_time > 150):
-            should_send = True
-        elif current_status == "idle" and (current_time - self.last_send_time > 5000):
+        elif current_status == "idle" and since > 3000:
             should_send = True
 
         if should_send:

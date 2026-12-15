@@ -28,7 +28,7 @@ COUNTDOWN_FROM = 10       # sisa detik voting saat hitung mundur + peringatan "m
 NIGHT_SECONDS = 60        # lama sesi malam (semua peran bebas beraksi di dalamnya)
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
 RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
-HOST_TIMEOUT = 6.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
+HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
 MAYOR_VOTE_WEIGHT = 2     # suara Kepala Desa bernilai lebih
 FINAL_VOTE_ALIVE = 3      # sisa pemain hidup (termasuk Cindaku) saat voting terakhir
 
@@ -62,6 +62,7 @@ class GameFlow:
         self.vres = None                # hasil voting terakhir
         self.win = None                 # {"side": "warga"|"cindaku", "cycle": n} bila game selesai
         self.epoch = 0                  # naik tiap pergantian host
+        self.quit = set()               # pemain yang menekan Exit: dianggap keluar permanen (tewas, tak bisa masuk lagi)
         self.cur_host = self.host
         self._deadline = None
         self._announced_dead = set()
@@ -177,6 +178,11 @@ class GameFlow:
     def alive_count(self):
         return sum(1 for u in self.roles if u not in self.dead)
 
+    def leave(self):
+        """Aku menekan Exit: umumkan ke semua pemain (host menganggapku keluar permanen)."""
+        self.quit.add(self.me)
+        self.send({"e": "quit", "uid": self.me})
+
     def pop_effects(self):
         out, self.effects = self.effects, []
         return out
@@ -241,6 +247,10 @@ class GameFlow:
         kind = ev.get("e")
         if kind == "sync":
             self._on_sync(ev, now)
+        elif kind == "quit":
+            uid = str(ev.get("uid"))
+            if uid in self.roles:
+                self.quit.add(uid)              # host mencatat kematiannya di update berikutnya
         elif self.is_host and kind in ("use", "vote"):
             self._host_on_action(ev, now)
 
@@ -283,8 +293,25 @@ class GameFlow:
     # ------------------------------------------------------------------
     # HOST: jam & aturan
     # ------------------------------------------------------------------
+    def _host_apply_quits(self):
+        """Pemain yang keluar (Exit) dianggap tewas supaya game tetap berjalan tanpa dia."""
+        h = self._h
+        if h["phase"] not in ("day", "vote", "night"):
+            return
+        gone = [u for u in self.quit if u in self.roles and u not in self.dead]
+        if not gone:
+            return
+        for u in gone:
+            self.dead.add(u)
+        self.pub_dead = set(self.dead)
+        win = self._check_win()
+        if win:
+            self._h_over(win)
+        h["dirty"] = True
+
     def _host_update(self, now):
         h = self._h
+        self._host_apply_quits()
         ph = h["phase"]
         if ph == "day" and now >= h["deadline"]:
             h["phase"], h["votes"] = "vote", {}
@@ -385,7 +412,7 @@ class GameFlow:
     def _snapshot(self, now):
         h = self._h
         snap = {"e": "sync", "from": self.me, "epoch": self.epoch, "phase": h["phase"], "cycle": h["cycle"],
-                "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "dawn": h["dawn"],
+                "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "quit": sorted(self.quit), "dawn": h["dawn"],
                 "uses": h["uses"], "voted": sorted(h["votes"]), "vres": h["vres"], "win": h["win"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
@@ -440,6 +467,7 @@ class GameFlow:
         self.vres = snap.get("vres")
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
+        self.quit |= {str(u) for u in (snap.get("quit") or [])}
 
         new_dead = set(snap.get("dead", []))
         newly = new_dead - self._announced_dead

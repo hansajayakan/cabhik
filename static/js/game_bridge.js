@@ -28,28 +28,68 @@ window.cahikIncoming = [];          // antrean event realtime, dibaca+dikosongka
 window.cahikGameEvents = [];        // antrean event alur game (siang/malam), dibaca+dikosongkan Python
 
 let cahikChannel = null;
+let cahikRoomArgs = null;           // [username, roomId] room game yang sedang dimainkan
+window.cahikNetState = 'off';       // 'off' | 'ok' | 'reconnecting'  (dibaca Python untuk menampilkan petunjuk)
+window.cahikLastRx = 0;             // waktu (ms) paket realtime terakhir dari pemain lain
+
+function gameChannelBuild() {
+    if (!cahikRoomArgs) return;
+    const roomId = cahikRoomArgs[1];
+    const old = cahikChannel;
+    const ch = sb.channel(`room_${roomId}`, { config: { broadcast: { self: false } } });
+    cahikChannel = ch;               // set DULU: callback channel lama jadi diabaikan saat dibuang
+    ch.on('broadcast', { event: 'player_move' }, (msg) => {
+        window.cahikLastRx = Date.now();
+        window.cahikIncoming.push(JSON.stringify(msg.payload));
+    });
+    ch.on('broadcast', { event: 'game_event' }, (msg) => {
+        window.cahikLastRx = Date.now();
+        window.cahikGameEvents.push(JSON.stringify(msg.payload));
+    });
+    window.cahikNetState = 'reconnecting';
+    ch.subscribe((status) => {
+        if (cahikChannel !== ch) return;
+        if (status === 'SUBSCRIBED') {
+            window.cahikNetState = 'ok';
+            window.cahikLastRx = Date.now();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            window.cahikNetState = 'reconnecting';
+            setTimeout(() => { if (cahikChannel === ch) gameChannelBuild(); }, 1500);
+        }
+    });
+    if (old) { try { sb.removeChannel(old); } catch (e) { } }
+}
 
 // Dipanggil Python lewat platform.window.cahikJoinRoom(username, roomId)
 window.cahikJoinRoom = function (username, roomId) {
-    if (cahikChannel) {
-        sb.removeChannel(cahikChannel);
-    }
-    cahikChannel = sb.channel(`room_${roomId}`);
-    cahikChannel.on('broadcast', { event: 'player_move' }, (msg) => {
-        window.cahikIncoming.push(JSON.stringify(msg.payload));
-    });
-    cahikChannel.on('broadcast', { event: 'game_event' }, (msg) => {
-        window.cahikGameEvents.push(JSON.stringify(msg.payload));
-    });
-    cahikChannel.subscribe();
+    cahikRoomArgs = [username, roomId];
+    gameChannelBuild();
+};
+
+// Python memanggil ini bila lama tidak ada paket sama sekali padahal pemain lain seharusnya ada
+// (koneksi diam-diam putus): bangun ulang channel room game.
+window.cahikGameReconnect = function () {
+    if (!cahikRoomArgs) return;
+    console.warn('[CAHIK] menyambung ulang channel game');
+    gameChannelBuild();
 };
 
 window.cahikLeaveRoom = function () {
-    if (cahikChannel) {
-        sb.removeChannel(cahikChannel);
-        cahikChannel = null;
-    }
+    cahikRoomArgs = null;
+    window.cahikNetState = 'off';
+    const ch = cahikChannel;
+    cahikChannel = null;
+    if (ch) { try { sb.removeChannel(ch); } catch (e) { } }
 };
+
+// Pemeriksa channel game: kalau statusnya bukan joined/joining, sambungkan ulang.
+setInterval(() => {
+    if (cahikRoomArgs && cahikChannel && cahikChannel.state !== 'joined' && cahikChannel.state !== 'joining') {
+        gameChannelBuild();
+    } else if (cahikChannel && cahikChannel.state === 'joined' && window.cahikNetState !== 'ok') {
+        window.cahikNetState = 'ok';
+    }
+}, 4000);
 
 // Dipanggil Python lewat platform.window.cahikSendPosition(jsonString)
 window.cahikSendPosition = function (jsonStr) {
@@ -111,12 +151,51 @@ let gameAd = null;            // iklan room yang SEDANG BERMAIN (dipasang tiap p
 function lobbyApplyAd() {
     // Pasang/cabut iklan room di channel global (hanya kalau sudah SUBSCRIBED).
     if (!lobbyWatch || !lobbyWatchReady) return;
+    const ch = lobbyWatch;
     try {
         const ad = gameAd || lobbyAd;
-        if (ad) lobbyWatch.track(ad);
-        else lobbyWatch.untrack();
+        const p = ad ? ch.track(ad) : ch.untrack();
+        // gagal/timeout -> coba lagi sebentar lagi (room tidak boleh diam-diam hilang)
+        Promise.resolve(p).then((r) => {
+            if (ad && r && r !== 'ok') setTimeout(() => { if (lobbyWatch === ch) lobbyApplyAd(); }, 1500);
+        }).catch(() => { setTimeout(() => { if (lobbyWatch === ch) lobbyApplyAd(); }, 1500); });
     } catch (e) { console.warn('[CAHIK] lobby ad gagal', e); }
 }
+
+
+// ---- Daftar room: gabungkan iklan dari semua pemain + beri masa tenggang supaya room tidak
+// "berkedip hilang" saat presence host sedang dipasang ulang.
+const roomSeen = {};          // code -> {room, seen}
+function lobbyCollect(ch) {
+    const byCode = {};
+    Object.values(ch.presenceState()).forEach((metas) => {
+        metas.forEach((m) => {
+            if (!m || !m.code) return;
+            const prev = byCode[m.code];
+            if (!prev) { byCode[m.code] = Object.assign({}, m); return; }
+            // gabung: daftar pemain yang sudah keluar = gabungan semua; iklan "started" menang
+            const left = Array.from(new Set([].concat(prev.left || [], m.left || [])));
+            const base = ((m.ts || 0) >= (prev.ts || 0)) ? m : prev;
+            byCode[m.code] = Object.assign({}, base, { left: left, started: !!(prev.started || m.started) });
+        });
+    });
+    const now = Date.now();
+    Object.keys(byCode).forEach((c) => { roomSeen[c] = { room: byCode[c], seen: now }; });
+    lobbyPublishRooms();
+}
+function lobbyPublishRooms() {
+    const now = Date.now();
+    const rooms = [];
+    Object.keys(roomSeen).forEach((c) => {
+        const e = roomSeen[c];
+        const grace = e.room.started ? 2500 : 6000;
+        if (now - e.seen > grace) { delete roomSeen[c]; return; }
+        rooms.push(e.room);
+    });
+    rooms.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    window.CAHIK_ROOMS_JSON = JSON.stringify(rooms);
+}
+setInterval(lobbyPublishRooms, 1000);
 
 let lobbyWatchArgs = null;    // argumen terakhir cahikLobbyWatch (untuk refresh otomatis)
 
@@ -159,12 +238,7 @@ window.cahikLobbyWatch = function (username, userId) {
     lobbyWatch = ch;
     ch.on('presence', { event: 'sync' }, () => {
         if (lobbyWatch !== ch) return;
-        const byCode = {};
-        Object.values(ch.presenceState()).forEach((metas) => {
-            metas.forEach((m) => { if (m && m.code) byCode[m.code] = m; });
-        });
-        const rooms = Object.values(byCode).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-        window.CAHIK_ROOMS_JSON = JSON.stringify(rooms);
+        lobbyCollect(ch);
     });
     ch.subscribe((status) => {
         if (lobbyWatch !== ch) return;
@@ -182,13 +256,14 @@ window.cahikLobbyRefresh = function () {
     const old = lobbyWatch;
     lobbyWatch = null;
     lobbyWatchReady = false;
+    Object.keys(roomSeen).forEach((c) => delete roomSeen[c]);
     window.CAHIK_ROOMS_JSON = '[]';
     if (old) { try { sb.removeChannel(old); } catch (e) { } }
     window.cahikLobbyWatch(lobbyWatchArgs[0], lobbyWatchArgs[1]);
 };
 
 // Pemeriksa kesehatan: kalau koneksi daftar room terputus (HP tidur, sinyal putus), sambungkan ulang;
-// host juga menyegarkan iklan room-nya tiap 10 detik supaya pemain baru selalu melihatnya.
+// host juga menyegarkan iklan room-nya tiap 5 detik supaya pemain baru selalu melihatnya.
 setInterval(() => {
     if (lobbyWatch && lobbyWatch.state !== 'joined' && lobbyWatch.state !== 'joining') {
         console.warn('[CAHIK] channel lobby tidak aktif, menyambung ulang');
@@ -196,7 +271,7 @@ setInterval(() => {
     } else if (lobbyWatch && lobbyWatchReady && (gameAd || lobbyAd)) {
         lobbyApplyAd();
     }
-}, 10000);
+}, 5000);
 
 window.cahikLobbyUnwatch = function () {
     lobbyWatchArgs = null;
@@ -206,6 +281,7 @@ window.cahikLobbyUnwatch = function () {
     lobbyWatchReady = false;
     lobbyAd = null;
     gameAd = null;
+    Object.keys(roomSeen).forEach((c) => delete roomSeen[c]);
     window.CAHIK_ROOMS_JSON = '[]';
     Promise.resolve(ch.untrack()).catch(() => { }).finally(() => { sb.removeChannel(ch); });
 };

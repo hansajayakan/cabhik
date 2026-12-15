@@ -275,8 +275,35 @@ class PlayHUD:
         """True kalau gerak pemain harus dikunci (prolog tampil / menu terbuka)."""
         return self.menu.open or self.dialog.active
 
+    badge_hidden = False                 # tetap tersimpan selama sesi (tidak reset tiap pindah layar)
+
+    def _badge_layout(self, W, H):
+        u, k, ks, px = _metrics(W, H)
+        pad = int(8 * u)
+        info = R.ROLES.get(self.role, R.ROLES["villager"])
+        label = ui.text_surf("Peran" if not PlayHUD.badge_hidden else "Peran: tampilkan", ks, ui.GRAY, ui.SHADOW)
+        name = ui.text_surf(info["name"], k, info["color"], ui.SHADOW)
+        if PlayHUD.badge_hidden:
+            box = pygame.Rect(int(12 * u), int(12 * u), label.get_width() + pad * 2, label.get_height() + pad * 2)
+        else:
+            tip = ui.text_surf("sembunyikan", ks, ui.GRAY, ui.SHADOW)
+            box = pygame.Rect(int(12 * u), int(12 * u),
+                              max(label.get_width() + tip.get_width() + pad * 3, name.get_width() + pad * 2),
+                              label.get_height() + name.get_height() + pad * 2)
+        return box, label, name, pad
+
     def handle_event(self, ev, size):
         """Return "exit" kalau pemain memilih Exit, selain itu None."""
+        # tombol hide/unhide badge peran: klik kotaknya, atau tekan H
+        if not self.menu.open and not self.dialog.active:
+            toggle = False
+            if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                toggle = self._badge_layout(*size)[0].collidepoint(ev.pos)
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_h:
+                toggle = True
+            if toggle:
+                PlayHUD.badge_hidden = not PlayHUD.badge_hidden
+                return None
         consumed, action = self.menu.handle_event(ev, size)
         if action:
             return action
@@ -286,19 +313,16 @@ class PlayHUD:
 
     def _draw_badge(self, screen):
         W, H = screen.get_size()
-        u, k, ks, px = _metrics(W, H)
-        info = R.ROLES.get(self.role, R.ROLES["villager"])
-        label = ui.text_surf("Peran", ks, ui.GRAY, ui.SHADOW)
-        name = ui.text_surf(info["name"], k, info["color"], ui.SHADOW)
-        pad = int(8 * u)
-        box = pygame.Rect(int(12 * u), int(12 * u), max(label.get_width(), name.get_width()) + pad * 2,
-                          label.get_height() + name.get_height() + pad * 2)
+        box, label, name, pad = self._badge_layout(W, H)
         pygame.draw.rect(screen, (0, 0, 0), box)
         pygame.draw.rect(screen, (90, 90, 90), box, 2)
         screen.blit(label, (box.x + pad, box.y + pad))
-        screen.blit(name, (box.x + pad, box.y + pad + label.get_height()))
+        if not PlayHUD.badge_hidden:
+            u, k, ks, px = _metrics(W, H)
+            tip = ui.text_surf("sembunyikan", ks, (120, 120, 120), ui.SHADOW)
+            screen.blit(tip, (box.right - pad - tip.get_width(), box.y + pad))
+            screen.blit(name, (box.x + pad, box.y + pad + label.get_height()))
 
     def draw(self, screen):
         self._draw_badge(screen)
         self.dialog.draw(screen)
-        self.menu.draw(screen)     # paling atas (dim + dialog menu menutupi semuanya)
