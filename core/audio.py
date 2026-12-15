@@ -4,6 +4,7 @@ File ada di assets/audio/ (dibuat tools/gen_audio.py; boleh diganti suara lain d
 
 Pengaturan (disimpan di localStorage lewat web_bridge.pref_*): vol_music, vol_sfx (0-10), mute (0/1).
 """
+import base64
 import os
 import time
 
@@ -29,6 +30,7 @@ class Audio:
     def __init__(self):
         self.ok = False
         self.web = False
+        self._sent = set()
         self.vol_music = 6
         self.vol_sfx = 8
         self.mute = False
@@ -65,6 +67,25 @@ class Audio:
         self._apply()
 
     # ------------------------------------------------------------ pengaturan
+    def _web_load(self, name):
+        """Versi web: kirim file audio dari paket game ke JS (Blob). True bila terkirim."""
+        if name in self._sent:
+            return True
+        p = _find(name)
+        if not p:
+            web_bridge.log("audio: file tidak ada:", name)
+            self._sent.add(name)
+            return False
+        try:
+            with open(p, "rb") as f:
+                web_bridge.js_call("cabhikAudioLoad", name, base64.b64encode(f.read()).decode("ascii"))
+            self._sent.add(name)
+            return True
+        except Exception as e:
+            web_bridge.log("audio: gagal membaca", name, e)
+            self._sent.add(name)
+            return False
+
     def _apply(self):
         if not self.ok:
             return
@@ -100,6 +121,7 @@ class Audio:
             return
         self._last[name] = now
         if self.web:
+            self._web_load(name)
             web_bridge.js_call("cabhikSfx", name, float(volume))
             return
         snd = self._snd.get(name)
@@ -124,6 +146,8 @@ class Audio:
             return
         self._track = name
         if self.web:
+            if name:
+                self._web_load("music_" + name)
             web_bridge.js_call("cabhikAudioMusic", name or "")
             return
         try:

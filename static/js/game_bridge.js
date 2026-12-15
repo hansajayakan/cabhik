@@ -511,7 +511,20 @@ window.cabhikAwardXp = async function (gameId, xp, win, coins) {
 // Audio versi web: HTML5 Audio (BUKAN pygame.mixer). Mixer pygbag memakai ScriptProcessorNode di thread utama
 // sehingga suara kresek saat frame berat. File ada di static/audio/ (disalin tools/gen_audio.py).
 // ======================================================================
-const CABHIK_AUDIO = { music: null, name: '', mvol: 0.33, svol: 0.8, mute: false, base: {}, fade: null };
+const CABHIK_AUDIO = { music: null, name: '', mvol: 0.33, svol: 0.8, mute: false, base: {}, fade: null, urls: {} };
+
+// Python membaca file dari paket game lalu mengirimnya (base64) -> Blob URL, jadi tidak bergantung pada folder static/audio.
+window.cabhikAudioLoad = function (name, b64) {
+    try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        CABHIK_AUDIO.urls[name] = URL.createObjectURL(new Blob([bytes], { type: 'audio/ogg' }));
+    } catch (e) { console.warn('[CABHIK] audio load gagal:', name, e); }
+};
+function cabhikAudioUrl(name, isMusic) {
+    return CABHIK_AUDIO.urls[name] || ('audio/' + (isMusic ? 'music_' : '') + name + '.ogg');   // cadangan: file static
+}
 
 function cabhikAudioApply() {
     if (CABHIK_AUDIO.music) CABHIK_AUDIO.music.volume = CABHIK_AUDIO.mute ? 0 : Math.max(0, Math.min(1, CABHIK_AUDIO.mvol));
@@ -539,8 +552,11 @@ window.cabhikAudioMusic = function (name) {
     CABHIK_AUDIO.name = name;
     if (CABHIK_AUDIO.fade) { clearInterval(CABHIK_AUDIO.fade); CABHIK_AUDIO.fade = null; }
     const old = CABHIK_AUDIO.music;
-    const next = name ? new Audio('audio/music_' + name + '.ogg') : null;
-    if (next) { next.loop = true; next.preload = 'auto'; }
+    const next = name ? new Audio(cabhikAudioUrl('music_' + name, false)) : null;
+    if (next) {
+        next.loop = true; next.preload = 'auto';
+        next.onerror = () => console.warn('[CABHIK] musik gagal diputar:', name, next.error && next.error.message);
+    }
     // pergantian lagu: lagu lama memudar, lagu baru langsung mulai
     CABHIK_AUDIO.music = next;
     cabhikAudioApply();
@@ -557,7 +573,7 @@ window.cabhikAudioMusic = function (name) {
 window.cabhikSfx = function (name, vol) {
     if (CABHIK_AUDIO.mute || CABHIK_AUDIO.svol <= 0) return;
     let b = CABHIK_AUDIO.base[name];
-    if (!b) { b = CABHIK_AUDIO.base[name] = new Audio('audio/' + name + '.ogg'); b.preload = 'auto'; }
+    if (!b) { b = CABHIK_AUDIO.base[name] = new Audio(cabhikAudioUrl(name, false)); b.preload = 'auto'; }
     try {
         const a = b.cloneNode();
         a.volume = Math.max(0, Math.min(1, CABHIK_AUDIO.svol * Number(vol || 1)));
