@@ -219,8 +219,15 @@ async def run_play(screen, ctx):
                     reason = why
         return best, reason
 
+    def veto_picker(target):
+        return night_ui.PickList("Hasil voting: %s dikeluarkan. Keputusan Kades?" % flow.name(target),
+                                 [("approve", "Setujui (hasil voting berlaku)"),
+                                  ("reject", "Tolak (selamatkan, hak sekali pakai)")])
+
     def do_action():
         """Tombol aksi (E). Return PickList bila perlu memilih dari daftar."""
+        if flow.phase == "vote" and flow.can_veto():
+            return veto_picker(flow.veto["t"])
         if flow.phase == "vote":
             if not flow.can_vote():
                 hud.menu.say("Kamu sudah memberi suara." if flow.has_voted() else "Hantu tidak bisa voting.")
@@ -305,7 +312,10 @@ async def run_play(screen, ctx):
                 r = picker.handle_event(event, (W, H))
                 if r:
                     if r[0] == "pick":
-                        if picker_kind == "vote":
+                        if picker_kind == "veto":
+                            if flow.veto_choice(r[1] == "reject"):
+                                hud.menu.say("Kamu menolak hasil voting." if r[1] == "reject" else "Kamu menyetujui hasil voting.", 3.0)
+                        elif picker_kind == "vote":
                             ok, why = flow.vote(r[1])
                             hud.menu.say(("Kamu memilih %s." % flow.name(r[1]) if r[1] else "Kamu melewati voting.")
                                          if ok else why, 2.5)
@@ -355,7 +365,7 @@ async def run_play(screen, ctx):
                       night_ui.action_button_rect(screen).collidepoint(event.pos) and
                       (flow.ability or flow.phase == "vote")))):
                 picker = do_action()
-                picker_kind = "vote" if flow.phase == "vote" else "use"
+                picker_kind = ("veto" if flow.can_veto() else "vote") if flow.phase == "vote" else "use"
                 continue
             if hud.handle_event(event, (W, H)) == "exit":
                 await _leave_game(ctx, network, player)
@@ -375,7 +385,7 @@ async def run_play(screen, ctx):
                 send_chat((web_bridge.prompt_text("Pesan chat") or "").strip())
             if touch.pressed("act") and flow and flow.phase in ("vote", "night") and (flow.ability or flow.phase == "vote"):
                 picker = do_action()
-                picker_kind = "vote" if flow.phase == "vote" else "use"
+                picker_kind = ("veto" if flow.can_veto() else "vote") if flow.phase == "vote" else "use"
 
         # Poll network (aman di desktop maupun web)
         if network:
@@ -422,11 +432,11 @@ async def run_play(screen, ctx):
                     hud.menu.say("Diskusi dulu: Enter = chat, E = beri suara.", 4.0)
                 elif kind == "vote_result":
                     res = eff[1]
-                    picker = None if picker_kind == "vote" else picker
+                    picker = None if picker_kind in ("vote", "veto") else picker
                     if res.get("target"):
-                        hud.say(night_ui.vote_lines(flow.name(res["target"]), res["tally"].get(res["target"], 0)))
+                        hud.say(night_ui.vote_lines(flow.name(res["target"]), res["tally"].get(res["target"], 0), res.get("why")))
                     else:
-                        hud.say(night_ui.vote_lines(None, 0, res.get("why")))
+                        hud.say(night_ui.vote_lines(None, 0, res.get("why"), 0, flow.name(res["vt"]) if res.get("vt") else None))
                 elif kind == "over":
                     chat.clear()
                     ctx["game_ad"] = None
@@ -442,12 +452,16 @@ async def run_play(screen, ctx):
                             over_ui.xp_state = "local"
                     picker = None
                     hud.dialog.idx = len(hud.dialog.lines)        # tutup dialog agar layar akhir bersih
+                elif kind == "veto_ask":
+                    picker, picker_kind = veto_picker(eff[1]), "veto"
+                elif kind == "veto_wait":
+                    hud.menu.say("Hasil voting: %s. Kepala Desa sedang memutuskan..." % flow.name(eff[1]), 4.0)
                 elif kind == "host_changed":
                     hud.menu.say("Pengatur permainan berpindah ke %s." % flow.name(eff[1]), 3.0)
                 elif kind == "night":
                     chat.clear()
                     banner = ("Malam ke-%d" % eff[1], now)
-                    picker = None if picker_kind == "vote" else picker
+                    picker = None if picker_kind in ("vote", "veto") else picker
                     if player.ghost:
                         hud.menu.say("Malam tiba. Saksikan para warga dari balik bayangan.", 3.5)
                     else:

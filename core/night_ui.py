@@ -46,9 +46,12 @@ def dawn_lines(dead_names):
     return [(NARATOR, "Pagi telah tiba... Kabar buruk, " + ", ".join(dead_names) + " ditemukan tewas semalam.")]
 
 
-def vote_lines(name, votes, why=None, need=0):
+def vote_lines(name, votes, why=None, need=0, spared=None):
     if name:
-        return [(NARATOR, "Warga telah memutuskan: %s dikeluarkan dari desa dengan %d suara." % (name, votes))]
+        extra = " Kepala Desa menyetujuinya." if why == "ok" else ""
+        return [(NARATOR, "Warga telah memutuskan: %s dikeluarkan dari desa dengan %d suara.%s" % (name, votes, extra))]
+    if why == "veto":
+        return [(NARATOR, "Kepala Desa menolak hasil voting! %s selamat dan tidak jadi dikeluarkan." % (spared or "Pemain itu"))]
     if why == "tie":
         return [(NARATOR, "Suara seri. Tidak ada yang dikeluarkan hari ini.")]
     if why == "minor":

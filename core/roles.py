@@ -54,7 +54,7 @@ ROLES = {
     "hunter":    {"name": "Pemburu",       "short": "Pemburu", "en": "Hunter",
                   "desc": "Membawa satu pemain saat tersingkir",    "color": (224, 150, 70)},
     "mayor":     {"name": "Kepala Desa",   "short": "Kades",   "en": "Mayor",
-                  "desc": "Suaranya bernilai lebih saat voting",    "color": (236, 204, 88)},
+                  "desc": "Bisa menolak hasil voting (sekali)",    "color": (236, 204, 88)},
 }
 
 

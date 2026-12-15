@@ -32,8 +32,8 @@ NIGHT_SECONDS = 60        # lama sesi malam (semua peran bebas beraksi di dalamn
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
 RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
 HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
-MAYOR_VOTE_WEIGHT = 2     # suara Kepala Desa bernilai lebih
-FINAL_VOTE_ALIVE = 3      # sisa pemain hidup (termasuk Cindaku) saat voting terakhir
+MAYOR_VOTE_WEIGHT = 1     # suara Kepala Desa sama dengan pemain lain (kelebihannya: hak tolak hasil voting, sekali)
+VETO_SECONDS = 15         # waktu Kades memutuskan setelah voting selesai
 
 # MODE DEBUG (aktif lewat roles.DEBUG_MODE = True): waktu dipercepat, tanpa akhir game.
 DEBUG_MODE = _roles.DEBUG_MODE
@@ -76,6 +76,10 @@ class GameFlow:
         self.uses = {}                  # uid -> hasil pemakaian kemampuan malam ini
         self.voted = set()              # uid yang sudah memberi suara pada voting ini
         self.vres = None                # hasil voting terakhir
+        self.veto = None                # {"t","m","tl","need"} saat Kades diminta memutuskan hasil voting
+        self.mayor_used = False
+        self._vpend = None
+        self._seen_veto = 0
         self.stats = {}                 # uid -> {"items","ignite","side","sab","kill"} (dicatat host, untuk XP akhir game)
         self.gid = ""                   # id unik game ini (klaim XP satu kali per game)
         self.win = None                 # {"side": "warga"|"cindaku", "cycle": n} bila game selesai
@@ -98,7 +102,7 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
+                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -167,6 +171,21 @@ class GameFlow:
 
     def can_vote(self):
         return self.phase == "vote" and self.alive(self.me) and self.me not in self.voted and not self._pending
+
+    def can_veto(self):
+        return bool(self.phase == "vote" and self.veto and self.veto["m"] == self.me and self.alive(self.me))
+
+    def veto_choice(self, reject):
+        """Kades: tolak (selamatkan) atau setujui hasil voting. Dikirim ulang sampai host menutup keputusan."""
+        if not self.can_veto():
+            return False
+        ev = {"e": "veto", "uid": self.me, "cycle": self.cycle, "choice": "reject" if reject else "approve", "target": ""}
+        self._vpend = [ev, 0, self.clock()]
+        if self.is_host:
+            self._host_on_action(ev, self.clock())
+        else:
+            self.send(ev)
+        return True
 
     def has_voted(self):
         return self.me in self.voted or bool(self._pending)
@@ -334,6 +353,13 @@ class GameFlow:
                 self._qpend = None
             else:
                 self._send_qpend(now)
+        if self._vpend:
+            ev, n, last = self._vpend
+            if not self.veto or self.phase != "vote" or n >= 8:
+                self._vpend = None
+            elif now - last >= RETRY_EVERY:
+                self._vpend = [ev, n + 1, now]
+                self.send(ev)
         if self._pending and now - self._last_retry >= RETRY_EVERY:
             self._last_retry = now
             kind, cyc, _ = self._pending
@@ -354,7 +380,7 @@ class GameFlow:
             uid = str(ev.get("uid"))
             if uid in self.roles:
                 self.quit.add(uid)              # host mencatat kematiannya di update berikutnya
-        elif self.is_host and kind in ("use", "vote", "qact"):
+        elif self.is_host and kind in ("use", "vote", "qact", "veto"):
             self._host_on_action(ev, now)
 
     def _send_pending(self):
@@ -391,8 +417,6 @@ class GameFlow:
             return "warga"
         if c >= len(alive) - c:                 # Cindaku sama banyak / lebih banyak dari warga
             return "cindaku"
-        if after_vote and len(alive) <= FINAL_VOTE_ALIVE:
-            return "cindaku"                    # voting terakhir gagal menyingkirkan Cindaku
         return None
 
     # ------------------------------------------------------------------
@@ -422,6 +446,10 @@ class GameFlow:
             h["phase"], h["votes"] = "vote", {}
             h["deadline"] = now + VOTE_SECONDS
             h["dirty"] = True
+        elif ph == "vote" and h["veto"]:
+            v = h["veto"]
+            if now >= h["deadline"] or v["m"] in self.dead or v["m"] in self.quit:
+                self._h_veto(now, False)               # waktu habis / Kades keluar: hasil voting berlaku
         elif ph == "vote":
             alive = [u for u in self.roles if u not in self.dead]
             if now >= h["deadline"] or all(u in h["votes"] for u in alive):
@@ -456,7 +484,29 @@ class GameFlow:
                 out = winners[0]
             else:
                 why = "minor"
-        h["vres"] = {"cycle": h["cycle"], "target": out, "tally": tally, "why": why, "need": total // 2 + 1}
+        mayor = next((u for u in self.roles if self.roles[u] == "mayor" and u not in self.dead
+                      and u not in self.quit), None)
+        if out and mayor and out != mayor and not h["mayor_used"]:
+            # Kades boleh menolak hasil voting (sekali per game, tidak bisa menyelamatkan dirinya sendiri)
+            h["veto"] = {"t": out, "m": mayor, "tl": tally, "need": total // 2 + 1}
+            h["deadline"] = now + VETO_SECONDS
+            h["dirty"] = True
+            return
+        self._h_finish_vote(now, out, why, tally, total // 2 + 1)
+
+    def _h_veto(self, now, reject):
+        """Kades memutuskan (reject=True: tolak & selamatkan; False: setujui) atau waktu habis (setujui)."""
+        h = self._h
+        v, h["veto"] = h["veto"], None
+        if reject:
+            h["mayor_used"] = True
+            self._h_finish_vote(now, None, "veto", v["tl"], v["need"], vt=v["t"])
+        else:
+            self._h_finish_vote(now, v["t"], "ok", v["tl"], v["need"])
+
+    def _h_finish_vote(self, now, out, why, tally, need, vt=None):
+        h = self._h
+        h["vres"] = {"cycle": h["cycle"], "target": out, "tally": tally, "why": why, "need": need, "vt": vt}
         if out:
             self.dead.add(out)
             self.pub_dead = set(self.dead)
@@ -512,6 +562,11 @@ class GameFlow:
                 if self.quests.host_action(uid, ev, now):
                     self._count_quest(uid, ev, was_side)
                     h["dirty"] = True
+            return
+        if ev["e"] == "veto":
+            v = h["veto"]
+            if h["phase"] == "vote" and v and v["m"] == uid and ev.get("choice") in ("reject", "approve"):
+                self._h_veto(now, ev["choice"] == "reject")
             return
         if ev["e"] == "vote":
             if h["phase"] != "vote" or uid in h["votes"]:
@@ -571,6 +626,8 @@ class GameFlow:
                 "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "quit": sorted(self.quit), "dawn": h["dawn"],
                 "uses": h["uses"], "voted": sorted(h["votes"]), "vres": h["vres"], "win": h["win"],
                 "q": self.quests.to_snap(now), "fire": h["fire"], "st": h["stats"], "gid": h["gid"], "qc": self.quests.to_carry(),
+                "veto": ({"t": h["veto"]["t"], "m": h["veto"]["m"], "tl": h["veto"]["tl"], "need": h["veto"]["need"]}
+                         if h["veto"] else None), "mu": h["mayor_used"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -593,6 +650,7 @@ class GameFlow:
         self._h.update(phase=self.phase, cycle=self.cycle, deadline=self._deadline, uses=dict(self.uses),
                        protect=list(hs.get("protect") or []) if not isinstance(hs.get("protect"), str) else [hs["protect"]], night_dead=list(hs.get("night_dead", [])),
                        votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True,
+                       veto=(dict(self.veto) if self.veto else None), mayor_used=self.mayor_used,
                        fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid)
         self._last_rx = now
         self.effects.append(("host_changed", self.me))
@@ -623,6 +681,8 @@ class GameFlow:
         self.uses = dict(snap.get("uses") or {})
         self.voted = set(snap.get("voted") or [])
         self.vres = snap.get("vres")
+        self.veto = snap.get("veto")
+        self.mayor_used = bool(snap.get("mu"))
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
         self.quit |= {str(u) for u in (snap.get("quit") or [])}
@@ -662,6 +722,9 @@ class GameFlow:
         if self.phase == "day" and self.dawn and self.dawn.get("cycle", 0) > self._seen_dawn:
             self._seen_dawn = self.dawn["cycle"]
             self.effects.append(("dawn", self.dawn))
+        if self.veto and self.phase == "vote" and self._seen_veto < self.cycle:
+            self._seen_veto = self.cycle
+            self.effects.append(("veto_ask" if self.veto["m"] == self.me else "veto_wait", self.veto["t"]))
         if self.vres and self.vres.get("cycle", 0) > self._seen_vres:
             self._seen_vres = self.vres["cycle"]
             self.effects.append(("vote_result", self.vres))
