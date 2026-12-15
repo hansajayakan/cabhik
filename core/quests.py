@@ -39,17 +39,17 @@ INTERACT_RANGE = 52        # jarak (px dunia) ke titik quest agar bisa berintera
 
 SIDE = {
     "herb":     {"name": "Petik herbal",     "need": 3, "src": "herb",     "hold": 2.0, "fx": "shield",
-                 "reward": "Perisai semalam"},
+                 "reward": "Perisai semalam", "desc": "Perisai: kamu kebal serangan Cindaku/Pemburu malam ini (tidak menumpuk dengan Hansip)."},
     "amulet":   {"name": "Ambil jimat",      "need": 1, "src": "amulet",   "hold": 3.0, "fx": "speed",
-                 "reward": "Lari lebih cepat"},
+                 "reward": "Lari lebih cepat", "desc": "Jimat: lari lebih cepat sampai subuh."},
     "lantern":  {"name": "Cari lentera",     "need": 1, "src": "lantern",  "hold": 2.0, "fx": "lantern",
-                 "reward": "Pandangan lebih luas"},
+                 "reward": "Pandangan lebih luas", "desc": "Lentera: jarak pandangmu lebih luas sampai subuh."},
     "wash":     {"name": "Cuci tangan di sumur", "need": 1, "src": "water", "hold": 5.0, "fx": "cam",
-                 "reward": "Sulit terlihat Cindaku"},
+                 "reward": "Sulit terlihat Cindaku", "desc": "Cuci tangan: Cindaku hanya bisa melihatmu dari jarak dekat sampai subuh."},
     "mappiece": {"name": "Cari pecahan peta", "need": 2, "src": "mappiece", "hold": 2.0, "fx": "map",
-                 "reward": "Peta titik quest", "nights": 2},
+                 "reward": "Peta titik quest", "desc": "Peta: titik quest tampak di minimap. Berlaku 2 malam. Progres pecahan tersimpan antar malam.", "nights": 2},
     "pouch":    {"name": "Isi kantong",      "need": 2, "src": "pouch",    "hold": 2.0, "fx": "jump",
-                 "reward": "Lompatan tinggi"},
+                 "reward": "Lompatan tinggi", "desc": "Kantong: lompatanmu lebih tinggi (bisa melewati rintangan tipis) sampai subuh."},
 }
 SIDE_ORDER = tuple(SIDE)
 # Quest sampingan bertahap (need > 1) menyimpan progresnya antar malam sampai selesai; hadiah dengan "nights" = 2

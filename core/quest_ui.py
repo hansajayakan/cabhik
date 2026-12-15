@@ -271,6 +271,8 @@ class QuestUI:
         mine = qs.my_items(me)
         if mine:
             lines.append(("Utama (untuk tim):", ui.GRAY, ks))
+            lines.append(("Setiap setoran menambah api unggun dan memperluas pandangan semua warga. Air, kayu, ranting, "
+                          "jerami = bahan api; batu api menyalakannya.", ui.GRAY, ks))
             for i in mine:
                 it = qs.items[i]
                 info = Q.PART[it["k"]]
@@ -288,9 +290,11 @@ class QuestUI:
             if sd["done"]:
                 lines.append(("[x] %s" % info["name"], ui.GREEN, ks))
                 lines.append(("Aktif: %s" % info["reward"], ui.GREEN, ks))
+                lines.append((info["desc"], ui.GRAY, ks))
             else:
                 lines.append(("[ ] %s %d/%d" % (info["name"], Q.QuestState.side_n(sd), info["need"]), ui.WHITE, ks))
                 lines.append(("Hadiah: %s" % info["reward"], (150, 190, 255), ks))
+                lines.append((info["desc"], ui.GRAY, ks))
         pad, lh = int(8 * u), ui.text_h(ks) + int(4 * u)
         wrapped = []
         for text, col, sc in lines:
