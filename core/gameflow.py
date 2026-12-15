@@ -25,10 +25,10 @@ from . import roles as _roles
 # ======================================================================
 # PENGATURAN WAKTU & ATURAN  (ubah angka di sini)
 # ======================================================================
-DAY_SECONDS = 20          # lama sesi siang (bebas berkeliling). MODE TES = 20. Normal mis. 120.
-VOTE_SECONDS = 20         # lama sesi voting. Normal mis. 45-60.
+DAY_SECONDS = 120         # lama sesi siang (bebas berkeliling).
+VOTE_SECONDS = 45         # lama sesi voting.
 COUNTDOWN_FROM = 10       # sisa detik voting saat hitung mundur + peringatan "masuk rumah" muncul
-NIGHT_SECONDS = 60        # lama sesi malam (semua peran bebas beraksi di dalamnya)
+NIGHT_SECONDS = 120       # lama sesi malam (semua peran bebas beraksi di dalamnya)
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
 RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
 HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
