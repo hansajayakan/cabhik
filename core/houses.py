@@ -17,7 +17,7 @@ class HouseRegistry:
     def __init__(self, room_code, user_ids, n_houses=MAX_HOUSES):
         ids = sorted(str(u) for u in user_ids)
         numbers = list(range(1, n_houses + 1))
-        random.Random(f"cahik-houses:{room_code}").shuffle(numbers)
+        random.Random(f"cabhik-houses:{room_code}").shuffle(numbers)
         self.owner_house = dict(zip(ids, numbers))       # user_id -> nomor rumah
         self.house_owner = {h: u for u, h in self.owner_house.items()}
         self.dead = set()                                # user_id yang sudah mati

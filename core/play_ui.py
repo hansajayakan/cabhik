@@ -146,15 +146,32 @@ class DialogBox:
 # Hamburger menu + dialog menu game
 # ======================================================================
 class GameMenu:
-    ITEMS = [("resume", "Kembali ke Game"), ("settings", "Settings"), ("exit", "Exit")]
+    BASE_ITEMS = [("resume", "Kembali ke Game"), ("settings", "Settings"), ("exit", "Exit")]
+
+    @property
+    def ITEMS(self):
+        items = list(self.BASE_ITEMS)
+        if self.sound_cb:
+            items.insert(1, ("sound", self.sound_label()))
+        if self.full_cb:
+            items.insert(len(items) - 1, ("full", "Layar penuh / tab baru"))
+        return items
 
     def __init__(self):
         self.open = False
         self.btn = pygame.Rect(0, 0, 0, 0)
+        self.skip_btn = pygame.Rect(0, 0, 0, 0)
         self.panel = pygame.Rect(0, 0, 0, 0)
         self.buttons = {}
         self.m = (1.0, 2, 1, 3)
         self.toast = ("", 0.0)
+        self.quality_cb = None        # dipasang layar game: ganti kualitas grafis, return label sekarang
+        self.quality_label = lambda: "Settings"
+        self.skip_ok = None           # () -> bool: tampilkan item "Usul percepat voting"
+        self.skip_cb = None
+        self.full_cb = None           # layar penuh / buka di tab baru (web)
+        self.sound_cb = None          # ganti nyala/mati suara; sound_label() -> teks
+        self.sound_label = lambda: "Suara"
         self.exit_armed = 0.0         # Exit butuh dua klik (konfirmasi) supaya tidak keluar tak sengaja
 
     def say(self, text, seconds=2.2):
@@ -164,6 +181,8 @@ class GameMenu:
         u, k, ks, px = self.m = _metrics(W, H)
         mg, s = int(12 * u), int(40 * u)
         self.btn = pygame.Rect(W - mg - s, mg, s, s)
+        sw = int(176 * u)
+        self.skip_btn = pygame.Rect(W - mg - sw, mg + s + int(8 * u), sw, int(34 * u))
 
         th = ui.text_h(k)
         pw = min(W - 2 * mg, int(380 * u))
@@ -192,13 +211,31 @@ class GameMenu:
             if self.btn.collidepoint(ev.pos):
                 self.open = not self.open
                 return True, None
+            if not self.open and self.skip_ok and self.skip_ok() and self.skip_btn.collidepoint(ev.pos):
+                if self.skip_cb:
+                    self.skip_cb()
+                return True, None
             if self.open:
                 for name, rect in self.buttons.items():
                     if rect.collidepoint(ev.pos):
                         if name == "resume":
                             self.open = False
+                        elif name == "skip":
+                            self.open = False
+                            if self.skip_cb:
+                                self.skip_cb()
+                        elif name == "full":
+                            self.open = False
+                            if self.full_cb:
+                                self.full_cb()
+                        elif name == "sound":
+                            if self.sound_cb:
+                                self.say(self.sound_cb(), 2.0)
                         elif name == "settings":
-                            self.say("Settings belum tersedia (segera hadir).")
+                            if self.quality_cb:
+                                self.say(self.quality_cb(), 2.5)
+                            else:
+                                self.say("Settings belum tersedia (segera hadir).")
                         elif name == "exit":
                             if time.time() < self.exit_armed:
                                 self.open = False
@@ -229,6 +266,9 @@ class GameMenu:
             r.y = y + i * bar_h * 2
             pygame.draw.rect(screen, ui.WHITE, r)
 
+        if not self.open and self.skip_ok and self.skip_ok():
+            ui.draw_mc_button(screen, self.skip_btn, "Percepat Voting", ks, hover=self.skip_btn.collidepoint(mouse))
+
         if self.open:
             ui.draw_dim(screen, 150)
             p = self.panel
@@ -240,6 +280,10 @@ class GameMenu:
                 r = self.buttons[name]
                 if name == "exit" and time.time() < self.exit_armed:
                     label = "Yakin keluar?"
+                elif name == "settings":
+                    label = self.quality_label()
+                elif name == "sound":
+                    label = self.sound_label()
                 ui.draw_mc_button(screen, r, label, k, hover=r.collidepoint(mouse))
 
         text, until = self.toast
@@ -325,4 +369,5 @@ class PlayHUD:
 
     def draw(self, screen):
         self._draw_badge(screen)
+        self.menu.draw(screen)          # tombol hamburger + menu game (sebelumnya tidak pernah digambar -> tombol Exit hilang)
         self.dialog.draw(screen)

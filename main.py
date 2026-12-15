@@ -7,6 +7,7 @@ import pygame
 
 from core.camera import Camera
 from core import web_bridge
+from core import audio
 from core.tilemap import load_map_async
 
 # Import layar-layar
@@ -16,7 +17,7 @@ from screens.play_screen import run_play
 
 pygame.init()
 screen = pygame.display.set_mode((800, 600), pygame.RESIZABLE)
-pygame.display.set_caption("Kartu Hantu Nusantara (CAHIK)")
+pygame.display.set_caption("Kartu Hantu Nusantara (CABHIK)")
 
 SUPABASE_URL = "https://ckfhopanlonbqppseoqt.supabase.co"
 SUPABASE_KEY = "sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW"
@@ -74,7 +75,10 @@ async def main():
         "my_house": None,
         "camera": None,
         "obstacles": [],
+        "quality": web_bridge.pref_get("quality", "normal"),     # "normal" | "low" (Settings)
     }
+
+    audio.AUDIO.init()
 
     # Router perpindahan layar
     while ctx["state"] != "QUIT":

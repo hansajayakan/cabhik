@@ -1,5 +1,5 @@
 """
-Definisi 6 role CAHIK + aturan komposisinya.
+Definisi 6 role CABHIK + aturan komposisinya.
 
 Aturan (sesuai desain):
   * Cindaku (werewolf)  : minimal 1. Maksimal 2, TAPI 2 hanya boleh kalau
@@ -27,6 +27,12 @@ import random
 # Sebelum rilis, ubah jadi False -> minimal 6 pemain (sesuai desain).
 TEST_MODE = True
 
+# MODE DEBUG (khusus uji coba, WAJIB False saat rilis):
+#   * game TIDAK PERNAH berakhir (tidak ada kondisi menang/kalah), jadi 1 Cindaku + 2 warga bisa tes malam berulang
+#   * siang/voting dipercepat (lihat blok DEBUG di core/gameflow.py)
+#   * HOST: F9 = lompat ke fase berikutnya, F10 = ulang malam (quest dibagi ulang)
+DEBUG_MODE = False
+
 MIN_PLAYERS = 6            # minimal pemain saat TEST_MODE = False
 TEST_MIN_PLAYERS = 1       # minimal pemain saat TEST_MODE = True
 TWO_CINDAKU_MIN_PLAYERS = 9
@@ -48,7 +54,7 @@ ROLES = {
     "hunter":    {"name": "Pemburu",       "short": "Pemburu", "en": "Hunter",
                   "desc": "Membawa satu pemain saat tersingkir",    "color": (224, 150, 70)},
     "mayor":     {"name": "Kepala Desa",   "short": "Kades",   "en": "Mayor",
-                  "desc": "Suaranya bernilai lebih saat voting",    "color": (236, 204, 88)},
+                  "desc": "Bisa menolak hasil voting (sekali)",    "color": (236, 204, 88)},
 }
 
 

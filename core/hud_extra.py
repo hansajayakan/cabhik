@@ -24,6 +24,7 @@ class Minimap:
     def __init__(self, game_map):
         self.map_w, self.map_h = game_map.width, game_map.height
         self.visible = True
+        self.touch = False          # mode sentuh: minimap pindah ke kanan-atas (kiri-bawah dipakai joystick)
         full = pygame.Surface((self.map_w, self.map_h))
         full.fill((30, 30, 30))
         whole = pygame.Rect(0, 0, self.map_w, self.map_h)
@@ -49,9 +50,11 @@ class Minimap:
         side = int(150 * u)
         k = side / max(self.map_w, self.map_h)
         w, h = max(1, int(self.map_w * k)), max(1, int(self.map_h * k))
+        if self.touch:
+            return pygame.Rect(W - w - int(12 * u), int(64 * u), w, h)
         return pygame.Rect(int(12 * u), H - h - int(12 * u), w, h)
 
-    def draw(self, screen, view, me, my_door, others, night):
+    def draw(self, screen, view, me, my_door, others, night, marks=()):
         """view = Rect dunia yang terlihat; me = (x, y) kaki pemain; my_door = (x, y) atau None;
         others = [(x, y)] titik pemain lain (sudah disaring aturan siapa boleh dilihat)."""
         if not self.visible:
@@ -80,6 +83,10 @@ class Minimap:
             x, y = pt(my_door)
             pygame.draw.rect(screen, (255, 215, 80), (x - 2, y - 2, 5, 5))
             pygame.draw.rect(screen, (0, 0, 0), (x - 2, y - 2, 5, 5), 1)
+        for mx, my, col in marks:                                    # titik quest (hadiah "peta")
+            x, y = pt((mx, my))
+            pygame.draw.rect(screen, (0, 0, 0), (x - 3, y - 3, 7, 7))
+            pygame.draw.rect(screen, col, (x - 2, y - 2, 5, 5))
         for o in others:
             x, y = pt(o)
             pygame.draw.circle(screen, (0, 0, 0), (x, y), 3)

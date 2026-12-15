@@ -59,25 +59,25 @@ class WebLobby(_Base):
         self._t_members = 0.0
 
     def watch(self):
-        web_bridge.js_call("cahikLobbyWatch", self.username, self.user_id)
+        web_bridge.js_call("cabhikLobbyWatch", self.username, self.user_id)
 
     def unwatch(self):
-        web_bridge.js_call("cahikLobbyUnwatch")
+        web_bridge.js_call("cabhikLobbyUnwatch")
 
     def advertise_game(self, ad):
         """Game dimulai: tetap tampilkan room di daftar sebagai 'Sedang bermain' (untuk masuk kembali)."""
-        web_bridge.js_call("cahikGameAdvertise", json.dumps(ad), self.username, self.user_id)
+        web_bridge.js_call("cabhikGameAdvertise", json.dumps(ad), self.username, self.user_id)
 
     def refresh(self):
         """Sambungkan ulang daftar room (kalau room teman tidak muncul)."""
-        web_bridge.js_call("cahikLobbyRefresh")
+        web_bridge.js_call("cabhikLobbyRefresh")
         self._rooms = []
 
     def get_rooms(self):
         now = time.time()
         if now - self._t_rooms > 0.3:
             self._t_rooms = now
-            raw = web_bridge.js_get("CAHIK_ROOMS_JSON")
+            raw = web_bridge.js_get("CABHIK_ROOMS_JSON")
             if raw:
                 try:
                     self._rooms = json.loads(raw)
@@ -89,7 +89,7 @@ class WebLobby(_Base):
         now = time.time()
         if now - self._t_members > 0.15:
             self._t_members = now
-            raw = web_bridge.js_get("CAHIK_MEMBERS_JSON")
+            raw = web_bridge.js_get("CABHIK_MEMBERS_JSON")
             if raw:
                 try:
                     self._members = json.loads(raw)
@@ -100,30 +100,30 @@ class WebLobby(_Base):
     def create_room(self, room):
         self.is_host = True
         self._members = []
-        web_bridge.js_call("cahikCreateRoom", json.dumps(room), self.username, self.user_id)
+        web_bridge.js_call("cabhikCreateRoom", json.dumps(room), self.username, self.user_id)
 
     def join_room(self, room):
         self.is_host = False
         self._members = []
-        web_bridge.js_call("cahikJoinRoomLobby", json.dumps(room), self.username, self.user_id)
+        web_bridge.js_call("cabhikJoinRoomLobby", json.dumps(room), self.username, self.user_id)
 
     def set_ready(self, ready):
-        web_bridge.js_call("cahikSetReady", 1 if ready else 0)
+        web_bridge.js_call("cabhikSetReady", 1 if ready else 0)
 
     def set_config(self, cfg):
         """Host: umumkan konfigurasi role ke semua anggota (lewat presence)."""
-        web_bridge.js_call("cahikSetConfig", json.dumps(cfg))
+        web_bridge.js_call("cabhikSetConfig", json.dumps(cfg))
 
     def start_game(self, roles, names=None):
-        web_bridge.js_call("cahikStartGame", json.dumps(roles), json.dumps(names or {}))
+        web_bridge.js_call("cabhikStartGame", json.dumps(roles), json.dumps(names or {}))
 
     def leave(self):
-        web_bridge.js_call("cahikLeaveLobby")
+        web_bridge.js_call("cabhikLeaveLobby")
         self.is_host = False
         self._members = []
 
     def poll_events(self):
-        return web_bridge.poll_queue("cahikLobbyEvents")
+        return web_bridge.poll_queue("cabhikLobbyEvents")
 
 
 # ======================================================================

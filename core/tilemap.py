@@ -1,5 +1,5 @@
 """
-Loader peta TMX (Tiled) khusus CAHIK.
+Loader peta TMX (Tiled) khusus CABHIK.
 
 Kenapa tidak pakai pytmx? Untuk peta Cindaku_Village, pytmx 3.32 meratakan semua
 grup (info Below/Same/Above hilang) dan mengabaikan offset grup/layer -- padahal
@@ -164,6 +164,9 @@ class GameMap:
         self.object_spawns = []         # titik dari objectgroup "Spawn" (px dunia)
         self.doors = {}                 # nomor rumah -> [Rect pemicu pintu] (px dunia)
         self.exits = []                 # [Rect] pemicu keluar (peta dalam rumah)
+        self.quest_objects = []         # [(jenis, x, y)] dari object layer "Quest" (px dunia); kosong = pakai quest_points.json
+        self.bonfire_spot = None        # (x, y) kaki api unggun bawaan peta (px dunia); tile-nya TIDAK digambar (diganti api quest)
+        self.tile_marks = {}            # jenis ("water","tree","farm","rock","veg") -> [(x, y)] pusat tile (px dunia)
         self.warnings = []
         self._cells = {}                # key -> set sel (cx, cy) yang ada isinya (hanya same/above)
 
@@ -406,6 +409,9 @@ def _steps(path, scale):
     spawn_native = []
     doors_native = {}        # nomor rumah -> [(x, y, w, h)]
     exits_native = []
+    quest_native = []        # (jenis, x, y) px peta asli
+    fire_cells = []          # tile api unggun bawaan (tidak digambar; diganti api quest)
+    marks_native = {}        # jenis -> [(x, y)] px peta asli
 
     def cat_of(name):
         low = (name or "").strip().lower()
@@ -440,13 +446,24 @@ def _steps(path, scale):
                     # lalu tempelkan transparan (pendekatan "cahaya lembut", mis. bayangan jendela).
                     surf = pygame.Surface((W, H), pygame.SRCALPHA)
                 is_path = name.strip().lower() in SPAWN_LAYERS
+                lname = name.strip().lower()
                 for i, g in enumerate(vals):
                     if not g:
                         continue
                     x, y = (i % lw) * tw + offx, (i // lw) * th + offy
+                    ts = tileset_for(g & GID_MASK)
+                    tsn = ts.name.lower() if ts is not None else ""
+                    if "bonfire" in tsn or tsn.startswith("fire_"):
+                        fire_cells.append((x, y))                  # api unggun bawaan: dilewati
+                        continue
                     draw_gid(surf, g, x, y)
+                    if ts is not None and house is None:
+                        kind = ("water" if ts.is_water else "farm" if tsn == "farm" else "rock" if tsn == "rocks" else
+                                "tree" if "trunk" in lname else
+                                "veg" if (tsn == "vegetation" and lname.startswith("vegetation")) else None)
+                        if kind:
+                            marks_native.setdefault(kind, []).append((x + tw / 2.0, y + th / 2.0))
                     if is_path:
-                        ts = tileset_for(g & GID_MASK)
                         if ts is not None and not ts.is_water:
                             path_cells.append((x + tw / 2.0, y + th / 2.0))
                 if blend != "normal":
@@ -463,6 +480,7 @@ def _steps(path, scale):
                 is_spawn = "spawn" in name
                 is_doors = name == "doors"
                 is_exit = name == "exit"
+                is_quest = name == "quest"
                 for obj in ch.findall("object"):
                     x, y = _f(obj.get("x")) + gox, _f(obj.get("y")) + goy
                     w, h = _f(obj.get("width")), _f(obj.get("height"))
@@ -492,6 +510,9 @@ def _steps(path, scale):
                             w, h = EXIT_SIZE
                             x, y = x - w / 2.0, y - h / 2.0
                         exits_native.append((x, y, w, h))
+                    elif is_quest:
+                        quest_native.append(((obj.get("name") or obj.get("type") or obj.get("class") or "").strip().lower(),
+                                             x + w / 2.0, y + h / 2.0))
                     elif is_spawn or "spawn" in (obj.get("name") or "").lower():
                         spawn_native.append((x + w / 2.0, y + h / 2.0))
                 yield
@@ -533,6 +554,12 @@ def _steps(path, scale):
         return pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left), max(1, math.ceil((y + h) * scale) - top))
     gm.doors = {n: [_scaled(r) for r in rs] for n, rs in sorted(doors_native.items())}
     gm.exits = [_scaled(r) for r in exits_native]
+    if fire_cells:       # kaki api = tengah bawah blok tile api
+        fx = sum(c[0] for c in fire_cells) / len(fire_cells) + tw / 2.0
+        fy = max(c[1] for c in fire_cells) + th
+        gm.bonfire_spot = (fx * scale, (fy - 4) * scale)
+    gm.tile_marks = {k: [(x * scale, y * scale) for x, y in v] for k, v in marks_native.items()}
+    gm.quest_objects = [(k, qx * scale, qy * scale) for k, qx, qy in quest_native if k]
 
     web_bridge.log(f"Peta dimuat: {gm.cols}x{gm.rows} tile @ {tw}px, skala {scale} -> {gm.width}x{gm.height}px, "
                    f"{len(gm.obstacles)} kotak tabrakan, {len(gm.path_spawns)} titik jalan, "

@@ -8,6 +8,19 @@ const SUPABASE_KEY = 'sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW';
 // "ReferenceError: Cannot access 'supabase' before initialization".
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// HP: layar penuh + kunci landscape (hanya berhasil dari sentuhan pengguna; kalau ditolak browser, diabaikan --
+// overlay "putar HP" di template tetap meminta pemain memutar sendiri).
+function cabhikGoLandscape() {
+    try {
+        if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) return;
+        const el = document.documentElement;
+        const fs = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : Promise.resolve();
+        Promise.resolve(fs).catch(() => { }).then(() => {
+            if (screen.orientation && screen.orientation.lock) return screen.orientation.lock('landscape');
+        }).catch(() => { });
+    } catch (e) { }
+}
+
 // Fungsi Ganti Tab UI (Masuk vs Daftar)
 function pindahTab(tab) {
     document.querySelectorAll('.form-section').forEach(el => el.classList.remove('aktif'));
@@ -31,14 +44,14 @@ function tunjukkanNotif(pesan, tipe) {
 }
 
 // Sembunyikan overlay login & serahkan sesi ke Python (dibaca lewat
-// platform.window.CAHIK_SESSION_JSON di core/web_bridge.py)
+// platform.window.CABHIK_SESSION_JSON di core/web_bridge.py)
 function masukKeGame(userId, username) {
     if (window.MM) {
         window.MM.UME = true;
     }
-    window.CAHIK_SESSION_JSON = JSON.stringify({ id: userId, username: username });
+    window.CABHIK_SESSION_JSON = JSON.stringify({ id: userId, username: username });
 
-    const overlay = document.getElementById('cahik-auth-overlay') || document.querySelector('.gapura-container');
+    const overlay = document.getElementById('cabhik-auth-overlay') || document.querySelector('.gapura-container');
     if (overlay) overlay.style.display = 'none';
     const container = document.querySelector('.gapura-container');
     if (container) container.style.display = 'none';
@@ -89,19 +102,34 @@ async function prosesSignup() {
 
 // Logika Masuk (Login)
 async function prosesLogin() {
-    const email = document.getElementById('log-email').value;
+    let email = document.getElementById('log-email').value.trim();
     const pass = document.getElementById('log-password').value;
 
     if (!email || !pass) {
-        return tunjukkanNotif('Email dan Sandi tidak boleh kosong!', 'error');
+        return tunjukkanNotif('Nama/Email dan Sandi tidak boleh kosong!', 'error');
     }
 
+    cabhikGoLandscape();                      // harus di dalam sentuhan pengguna, sebelum await apa pun
     tunjukkanNotif('Mengetuk gerbang desa...', 'sukses');
+
+    if (email && !email.includes('@')) {            // login dengan nama: cari emailnya di server
+        const { data: mail, error: mailErr } = await sb.rpc('email_for_login', { p_name: email });
+        if (mailErr) {
+            console.error('[CABHIK] email_for_login gagal:', mailErr.message);
+            return tunjukkanNotif('Login dengan nama belum aktif. Gunakan email Anda.', 'error');
+        }
+        if (!mail) return tunjukkanNotif('Akses ditolak! Nama / Email atau Sandi salah.', 'error');
+        email = mail;
+    }
 
     const { data, error } = await sb.auth.signInWithPassword({ email: email, password: pass });
 
     if (error) {
-        return tunjukkanNotif('Akses ditolak! Email atau Sandi salah.', 'error');
+        console.error('[CABHIK] login gagal:', error.status, error.code, error.message);
+        const m = (error.message || '').toLowerCase();
+        if (m.includes('invalid login')) return tunjukkanNotif('Akses ditolak! Email atau Sandi salah.', 'error');
+        if (m.includes('not confirmed')) return tunjukkanNotif('Email belum dikonfirmasi. Cek kotak masuk email Anda.', 'error');
+        return tunjukkanNotif('Gagal masuk: ' + error.message, 'error');   // mis. kunci API salah / jaringan / CORS
     }
 
     const { data: profile, error: profileError } = await sb

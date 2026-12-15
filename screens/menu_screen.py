@@ -1,5 +1,5 @@
 """
-Menu utama CAHIK.
+Menu utama CABHIK.
 
 Alur: Menu utama (Play / Shop / Social / Settings)
         └─ Play  -> dialog "Room List"
@@ -11,7 +11,9 @@ Semua dialog digambar DI ATAS menu utama (bukan layar baru), mirip menu
 multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
 saat jendela browser di-resize.
 """
+BUILD_VERSION = "2026-12-15-b"
 import asyncio
+import re
 import random
 import time
 
@@ -20,6 +22,9 @@ import pygame
 from core import web_bridge
 from core import menu_ui as ui
 from core import roles as R
+from core import xp as XP
+from core.audio import AUDIO
+from core.play_ui import wrap_text as play_wrap
 from core.lobby import LobbyManager, make_code
 from core.network import NetworkManager
 from core.player import Player
@@ -48,6 +53,7 @@ class MenuScreen:
         self.rooms = []
         self.room_scroll = 0
         self.lobby_scroll = 0
+        self._touch_down, self._touch_drag = None, False
         self.room_rows = []           # [(Rect, room)]
         self.list_rect = pygame.Rect(0, 0, 0, 0)
 
@@ -66,6 +72,12 @@ class MenuScreen:
         self.start_names = {}         # {user_id: username} semua pemain, dikirim host saat Start
         self.rejoin = False           # True = masuk kembali ke game yang sudah berjalan
         self.toast = ("", ui.WHITE, 0.0)
+        self.stats = ctx.get("stats") or {"xp": 0, "level": 1}      # level/XP akun (dimuat dari server)
+        self._stats_wait = False
+        self._rename_wait = False
+        self._prompt_wait = False
+        if not ctx.get("stats_loaded"):
+            self._load_stats()
         self.m = (1.0, 2, 1, 3)       # (u, k, ks, px)
 
     # ------------------------------------------------------------ util
@@ -87,11 +99,71 @@ class MenuScreen:
         item = self.buttons.get(name)
         return bool(item and item[0].collidepoint(self.mouse))
 
+    # ------------------------------------------------------------ akun: level & ganti nama
+    def _load_stats(self):
+        if web_bridge.IS_WEB:
+            self._stats_wait = True
+            web_bridge.load_stats(self.user_id)
+
+    def _rename(self):
+        web_bridge.log("[CABHIK] klik ganti nama; web=%s menunggu=%s" % (web_bridge.IS_WEB, self._prompt_wait))
+        if self._rename_wait:
+            return
+        if not web_bridge.IS_WEB:
+            self._say("Ganti nama hanya tersedia di versi web.", ui.YELLOW)
+            return
+        if self._prompt_wait:
+            return
+        self._prompt_wait = web_bridge.prompt_start("Nama baru (3-16 karakter: huruf, angka, _)", self.username, 16)
+
+    def _finish_rename(self, new):
+        new = new.strip()
+        web_bridge.log("[CABHIK] nama baru dari input: %r" % new)
+        if new == self.username:
+            return
+        if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", new):
+            self._say("Nama harus 3-16 karakter: huruf, angka, atau _", ui.RED, 3.5)
+            return
+        self._rename_wait = True
+        self._say("Mengganti nama...", ui.WHITE, 6.0)
+        web_bridge.rename_user(self.user_id, new)
+
+    def _poll_account(self):
+        if self._prompt_wait:
+            r = web_bridge.prompt_poll()
+            if r:
+                self._prompt_wait = False
+                if r[0] == "ok":
+                    self._finish_rename(r[1])
+        if self._stats_wait:
+            st = web_bridge.stats_result()
+            if st is not None:
+                self._stats_wait = False
+                if not st.get("err"):
+                    self.stats = st
+                    self.ctx["stats"], self.ctx["stats_loaded"] = st, True
+        if self._rename_wait:
+            res = web_bridge.rename_result()
+            if res and res.get("status") == "ok":
+                self._rename_wait = False
+                self.username = res["name"]
+                self.ctx["username"] = res["name"]
+                try:                                   # presence lobi memakai nama baru
+                    self.lobby.unwatch()
+                    self.lobby.username = res["name"]
+                    self.lobby.watch()
+                except Exception:
+                    pass
+                self._say("Nama diganti menjadi %s" % res["name"], ui.GREEN, 3.0)
+            elif res and res.get("status") == "err":
+                self._rename_wait = False
+                self._say(res.get("msg", "Gagal mengganti nama"), ui.RED, 4.0)
+
     # ------------------------------------------------------------ aksi
     def _back(self):
         if self.dialog == "create":
             self.dialog = "rooms"
-        elif self.dialog == "rooms":
+        elif self.dialog in ("rooms", "settings"):
             self.dialog = None
         elif self.dialog == "roles":
             self.dialog = "lobby"
@@ -225,6 +297,7 @@ class MenuScreen:
     HOST_ONLY = ("lobby_roles", "roles_done", "roles_reset", "lobby_start")
 
     def _action(self, name):
+        AUDIO.play("click")
         # Pengaturan room & Start HANYA untuk host (pemain biasa tidak boleh walau tombolnya entah bagaimana terklik)
         if (name in self.HOST_ONLY or name.startswith(("role_minus:", "role_plus:"))) and not self.dialog_is_host():
             return
@@ -232,7 +305,31 @@ class MenuScreen:
             self.dialog = "rooms"
             self.room_scroll = 0
             self.lobby.refresh()          # sambung ulang supaya daftar room selalu segar
-        elif name in ("shop", "social", "settings"):
+        elif name == "settings":
+            self.dialog = "settings"
+        elif name == "rename":
+            self._rename()
+        elif name == "set_quality":
+            q = "low" if self.ctx.get("quality", "normal") == "normal" else "normal"
+            self.ctx["quality"] = q
+            web_bridge.pref_set("quality", q)
+            web_bridge.reset_fit()
+            self._say("Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal"), ui.WHITE)
+        elif name == "mus_minus":
+            AUDIO.set_music(AUDIO.vol_music - 1)
+        elif name == "mus_plus":
+            AUDIO.set_music(AUDIO.vol_music + 1)
+        elif name == "sfx_minus":
+            AUDIO.set_sfx(AUDIO.vol_sfx - 1)
+            AUDIO.play("click")
+        elif name == "sfx_plus":
+            AUDIO.set_sfx(AUDIO.vol_sfx + 1)
+            AUDIO.play("click")
+        elif name == "set_mute":
+            AUDIO.toggle_mute()
+        elif name == "set_close":
+            self.dialog = None
+        elif name in ("shop", "social"):
             self._say(f"{name.capitalize()} belum tersedia (segera hadir).", ui.YELLOW)
         elif name == "rooms_refresh":
             self.lobby.refresh()
@@ -274,6 +371,21 @@ class MenuScreen:
     def handle_event(self, ev):
         if ev.type == pygame.MOUSEMOTION:
             self.mouse = ev.pos
+            if self._touch_down is not None and self.dialog in ("rooms", "lobby"):
+                if abs(ev.pos[1] - self._touch_down[1]) > int(8 * self.m[0]):
+                    self._touch_drag = True
+                if self._touch_drag:                      # geser jari = gulir daftar
+                    if self.dialog == "rooms":
+                        self.room_scroll -= ev.rel[1]
+                    else:
+                        self.lobby_scroll -= ev.rel[1]
+                return
+        if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and self._touch_down is not None:
+            pos, dragged = self._touch_down, self._touch_drag
+            self._touch_down, self._touch_drag = None, False
+            if not dragged:
+                self._click(pos)
+            return
         if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
             self._back()
             return
@@ -291,6 +403,11 @@ class MenuScreen:
             return
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             self.mouse = ev.pos
+            lst = self.list_rect if self.dialog == "rooms" else getattr(self, "lobby_list_rect", None)
+            if getattr(ev, "touch", False) and self.dialog in ("rooms", "lobby") and lst is not None \
+                    and lst.collidepoint(ev.pos):
+                self._touch_down, self._touch_drag = ev.pos, False     # tunggu: tap = klik, geser = gulir
+                return
             self._click(ev.pos)
 
     def _click(self, pos):
@@ -307,6 +424,7 @@ class MenuScreen:
 
     # ------------------------------------------------------------ update
     def update(self):
+        self._poll_account()
         if self.dialog == "roles" and not self.dialog_is_host():
             self.dialog = "lobby"
         msg = self.ctx.pop("menu_toast", None)
@@ -346,7 +464,9 @@ class MenuScreen:
         self._draw_main(screen, W, H)
         if self.dialog:
             ui.draw_dim(screen, 150)
-            if self.dialog == "rooms":
+            if self.dialog == "settings":
+                self._draw_settings(screen, W, H)
+            elif self.dialog == "rooms":
                 self._draw_rooms(screen, W, H)
             elif self.dialog == "create":
                 self._draw_create(screen, W, H)
@@ -357,11 +477,13 @@ class MenuScreen:
                     ui.draw_dim(screen, 120)
                     self._draw_roles(screen, W, H)
         self._draw_toast(screen, W, H)
+        ver = ui.text_surf("build " + BUILD_VERSION, 1, (110, 110, 110), ui.SHADOW)      # cek build terbaru ter-deploy
+        screen.blit(ver, (6, H - ver.get_height() - 4))
 
     def _draw_main(self, screen, W, H):
         u, k, ks, px = self.m
         bw, bh, gap = int(300 * u), int(54 * u), int(14 * u)
-        title = ui.text_surf("CAHIK", k * 3, ui.GOLD, ui.GOLD_SH)
+        title = ui.text_surf("CABHIK", k * 3, ui.GOLD, ui.GOLD_SH)
         sub = ui.text_surf("Cindaku: Arena Hantu & Intrik Kampung", ks, ui.WHITE, ui.SHADOW)
         head_h = title.get_height() + int(8 * u) + sub.get_height()
         total = head_h + int(34 * u) + 4 * bh + 3 * gap
@@ -381,8 +503,39 @@ class MenuScreen:
                 self._reg(name, rect)
             y += bh + gap
 
-        ui.draw_text(screen, f"Pemain: {self.username}", ks, ui.WHITE,
-                     (int(12 * u), int(10 * u)))
+        self._draw_account(screen, modal)
+
+    def _draw_account(self, screen, modal):
+        """Kiri atas: nama + ikon pensil (ganti nama) + level dan bar XP."""
+        u, k, ks, px = self.m
+        x, y = int(12 * u), int(10 * u)
+        name = ui.text_surf("Pemain: %s" % self.username, ks, ui.WHITE, ui.SHADOW)
+        screen.blit(name, (x, y))
+        s = max(int(ui.text_h(ks) * 1.5), int(22 * u))
+        pen = pygame.Rect(x + name.get_width() + int(8 * u), y + (name.get_height() - s) // 2, s, s)
+        hov = (not modal) and pen.collidepoint(self.mouse)
+        pygame.draw.rect(screen, (0, 0, 0), pen)
+        pygame.draw.rect(screen, (230, 190, 90) if hov else (120, 120, 120), pen, 2)
+        c, a = pen.center, s // 4                                       # pensil miring: badan, ujung, penghapus
+        col = (255, 220, 120) if hov else (235, 200, 70)
+        w = max(3, s // 6)
+        pygame.draw.line(screen, col, (c[0] - a + 2, c[1] + a - 2), (c[0] + a, c[1] - a), w)
+        pygame.draw.polygon(screen, (240, 225, 200), [(c[0] - a - 3, c[1] + a + 3), (c[0] - a - 1, c[1] + a - 4), (c[0] - a + 4, c[1] + a + 1)])
+        pygame.draw.line(screen, (230, 120, 130), (c[0] + a - 1, c[1] - a + 1), (c[0] + a + 2, c[1] - a - 2), w)
+        if not modal:
+            self._reg("rename", pen)
+        lvl, into, need = XP.level_info(self.stats.get("xp", 0))
+        lv = ui.text_surf("Lv %d" % lvl, ks, ui.GOLD, ui.SHADOW)
+        y2 = y + name.get_height() + int(6 * u)
+        screen.blit(lv, (x, y2))
+        bar = pygame.Rect(x + lv.get_width() + int(8 * u), y2 + lv.get_height() // 4, int(110 * u), max(6, lv.get_height() // 2))
+        pygame.draw.rect(screen, (0, 0, 0), bar.inflate(4, 4))
+        pygame.draw.rect(screen, (60, 45, 30), bar)
+        pygame.draw.rect(screen, (110, 200, 110), (bar.x, bar.y, int(bar.w * into / float(need)), bar.h))
+        xs = ui.text_surf("%d/%d XP" % (into, need), ks, ui.WHITE, ui.SHADOW)
+        screen.blit(xs, (bar.right + int(8 * u), y2 + (lv.get_height() - xs.get_height()) // 2))
+        cn = ui.text_surf("Koin: %s" % format(int(self.stats.get("coins", 0)), ","), ks, ui.GOLD, ui.SHADOW)
+        screen.blit(cn, (x, y2 + lv.get_height() + int(6 * u)))
 
     def _dialog_rect(self, W, H, want_w, want_h):
         u = self.m[0]
@@ -401,9 +554,12 @@ class MenuScreen:
         total = n * bw + (n - 1) * gap
         x = footer.centerx - total // 2
         y = footer.y + (footer.h - bh) // 2
+        kf = k                                   # satu skala teks untuk semua tombol: yang terpanjang menentukan
+        while kf > 1 and any(ui.text_width(lb, kf) > bw - (max(2, kf)) * 4 for _n, lb, _e, _c in specs):
+            kf -= 1
         for name, label, enabled, color in specs:
             rect = pygame.Rect(x, y, bw, bh)
-            ui.draw_mc_button(screen, rect, label, k, hover=self._hover(name) and enabled,
+            ui.draw_mc_button(screen, rect, label, kf, hover=self._hover(name) and enabled,
                               enabled=enabled, color=color)
             self._reg(name, rect, enabled)
             x += bw + gap
@@ -418,7 +574,7 @@ class MenuScreen:
         area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
         ui.draw_text(screen, "Room List", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
 
-        row_h = int(60 * u)
+        row_h = max(int(60 * u), th + ui.text_h(ks) + px * 7)       # cukup untuk dua baris teks di layar kecil
         sbw = px * 3
         inner = area.inflate(-px * 2, -px * 2)
         content_h = len(self.rooms) * row_h
@@ -466,6 +622,50 @@ class MenuScreen:
             ("rooms_create", "Create Room", True, None),
             ("rooms_refresh", "Refresh", True, None),
             ("rooms_exit", "Exit", True, None)])
+
+    # ---- dialog: pengaturan
+    def _draw_settings(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 460, 380)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Settings", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+        pad = int(20 * u)
+        low = self.ctx.get("quality", "normal") == "low"
+        rh, gap = int(40 * u), int(12 * u)
+        y = area.y + pad
+        lab_w = int(area.w * 0.34)
+        ctl_x, ctl_w = area.x + pad + lab_w, area.w - pad * 2 - lab_w
+
+        def row(label):
+            ui.draw_text(screen, label, ks, ui.GRAY, (area.x + pad, y + rh // 2 - ui.text_h(ks) // 2))
+
+        row("Grafis")
+        btn = pygame.Rect(ctl_x, y, ctl_w, rh)
+        ui.draw_mc_button(screen, btn, "Rendah (ringan)" if low else "Normal", ks, hover=self._hover("set_quality"))
+        self._reg("set_quality", btn)
+        y += rh + gap
+        for key, label, val in (("mus", "Musik", AUDIO.vol_music), ("sfx", "Efek suara", AUDIO.vol_sfx)):
+            row(label)
+            sq = rh
+            minus = pygame.Rect(ctl_x, y, sq, sq)
+            plus = pygame.Rect(ctl_x + ctl_w - sq, y, sq, sq)
+            ui.draw_mc_button(screen, minus, "-", k, hover=self._hover(key + "_minus"))
+            ui.draw_mc_button(screen, plus, "+", k, hover=self._hover(key + "_plus"))
+            self._reg(key + "_minus", minus, val > 0)
+            self._reg(key + "_plus", plus, val < 10)
+            bar = pygame.Rect(minus.right + int(10 * u), y + rh // 2 - int(6 * u), plus.x - minus.right - int(20 * u), int(12 * u))
+            pygame.draw.rect(screen, (0, 0, 0), bar.inflate(4, 4))
+            pygame.draw.rect(screen, (60, 45, 30), bar)
+            pygame.draw.rect(screen, (110, 200, 110) if not AUDIO.mute else (120, 120, 120), (bar.x, bar.y, int(bar.w * val / 10.0), bar.h))
+            y += rh + gap
+        row("Suara")
+        btn = pygame.Rect(ctl_x, y, ctl_w, rh)
+        ui.draw_mc_button(screen, btn, "Mati" if AUDIO.mute else "Nyala", ks, hover=self._hover("set_mute"))
+        self._reg("set_mute", btn)
+        self._footer_buttons(screen, footer, [("set_close", "Tutup", True, None)])
 
     # ---- dialog: buat room
     def _draw_create(self, screen, W, H):
@@ -530,6 +730,7 @@ class MenuScreen:
         content_h = len(self.members) * row_h
         max_scroll = max(0, content_h - inner.h)
         self.lobby_scroll = max(0, min(self.lobby_scroll, max_scroll))
+        self.lobby_list_rect = inner
         row_w = inner.w - (sbw + px if max_scroll else 0)
         if not self.connected or not self.members:
             ui.draw_text(screen, "Menghubungkan...", k, ui.GRAY, inner.center, "center")
@@ -715,6 +916,7 @@ async def run_menu(screen, ctx):
     user_id = ctx.get("user_id") or f"user_{username}"
     ctx["user_id"] = user_id
 
+    AUDIO.music("day")                                  # lagu menu = lagu siang
     lobby = LobbyManager(username, user_id)
     lobby.watch()
     menu = MenuScreen(ctx, lobby)
@@ -729,6 +931,7 @@ async def run_menu(screen, ctx):
     while True:
         clock.tick(60)
         screen = pygame.display.get_surface() or screen
+        screen = web_bridge.fit_screen(screen, ctx)
         ctx["WIDTH"], ctx["HEIGHT"] = screen.get_size()
 
         for event in pygame.event.get():
@@ -750,7 +953,7 @@ async def run_menu(screen, ctx):
                 pygame.key.set_repeat()
             except Exception:
                 pass
-            await _begin_game(menu, ctx, lobby, username, user_id)
+            await _begin_game(menu, ctx, lobby, ctx.get("username", username), user_id)
             return
 
         await asyncio.sleep(0)

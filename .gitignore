@@ -5,6 +5,7 @@ __pycache__/
 build/
 *.apk
 *.tar.gz
+*.zip
 .env
 .vscode/
 .idea/

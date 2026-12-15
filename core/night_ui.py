@@ -11,7 +11,7 @@ from .play_ui import _metrics
 NARATOR = "Pak Kades"
 
 # ---- penglihatan malam (piksel dunia = piksel kanvas logis) ----
-VISION_R = 112            # radius pandang pemain biasa
+VISION_R = 140            # radius pandang pemain biasa
 VISION_R_CINDAKU = 160    # Cindaku melihat lebih jauh (agar seimbang saat berburu)
 DARK_ALPHA = 244          # gelapnya area di luar jangkauan pandang (0-255)
 
@@ -46,10 +46,17 @@ def dawn_lines(dead_names):
     return [(NARATOR, "Pagi telah tiba... Kabar buruk, " + ", ".join(dead_names) + " ditemukan tewas semalam.")]
 
 
-def vote_lines(name, votes):
+def vote_lines(name, votes, why=None, need=0, spared=None):
     if name:
-        return [(NARATOR, "Warga telah memutuskan: %s dikeluarkan dari desa dengan %d suara." % (name, votes))]
-    return [(NARATOR, "Suara seri atau tidak ada yang memilih. Tidak ada yang dikeluarkan hari ini.")]
+        extra = " Kepala Desa menyetujuinya." if why == "ok" else ""
+        return [(NARATOR, "Warga telah memutuskan: %s dikeluarkan dari desa dengan %d suara.%s" % (name, votes, extra))]
+    if why == "veto":
+        return [(NARATOR, "Kepala Desa menolak hasil voting! %s selamat dan tidak jadi dikeluarkan." % (spared or "Pemain itu"))]
+    if why == "tie":
+        return [(NARATOR, "Suara seri. Tidak ada yang dikeluarkan hari ini.")]
+    if why == "minor":
+        return [(NARATOR, "Tidak ada yang mendapat lebih dari separuh suara. Tidak ada yang dikeluarkan hari ini.")]
+    return [(NARATOR, "Tidak ada yang memilih. Tidak ada yang dikeluarkan hari ini.")]
 
 
 def seer_lines(name, role_name):
@@ -87,33 +94,40 @@ _OUT = (255 - DARK_ALPHA,) * 3
 
 
 def _mask(radius):
-    """Kotak (2R x 2R) berisi gradasi: tengah transparan, tepi gelap penuh."""
+    """Kotak (2R x 2R) pengali (multiply): tengah terang (255), tepi = _OUT. Dipakai dengan BLEND_MULT yang sama
+    dengan area luar, supaya tidak ada tepi kotak yang terlihat (pembulatan alpha-blend berbeda dari multiply)."""
     m = _mask_cache.get(radius)
     if m is None:
         size = radius * 2
-        m = pygame.Surface((size, size), pygame.SRCALPHA)
-        m.fill((0, 0, 0, DARK_ALPHA))
-        inner = int(radius * 0.45)
+        m = pygame.Surface((size, size))
+        m.fill(_OUT)
+        inner = int(radius * 0.35)
         for d in range(radius, inner - 1, -1):          # lingkaran konsentris dari luar ke dalam
             f = (d - inner) / max(1, radius - inner)
-            a = int(DARK_ALPHA * f * f * (3 - 2 * f))
-            pygame.draw.circle(m, (0, 0, 0, a), (radius, radius), d)
+            f = f * f * f * (f * (f * 6 - 15) + 10)       # smootherstep: tepi sangat halus
+            v = 255 - int(round(DARK_ALPHA * f))
+            pygame.draw.circle(m, (v, v, v), (radius, radius), d)
         _mask_cache.clear()
         _mask_cache[radius] = m
     return m
 
 
-def draw_vision(canvas, cx, cy, radius):
-    """Gelapkan seluruh kanvas kecuali lingkaran pandang di (cx, cy)."""
+def draw_vision(canvas, cx, cy, radius, tint=None):
+    """Gelapkan seluruh kanvas kecuali lingkaran pandang di (cx, cy). `tint` (RGB) ikut digabung di sini
+    supaya tidak perlu satu pass perkalian layar penuh terpisah."""
     W, H = canvas.get_size()
     m = _mask(radius)
     r = pygame.Rect(cx - radius, cy - radius, radius * 2, radius * 2)
+    out = _OUT
+    if tint is not None:
+        out = tuple(o * t // 255 for o, t in zip(_OUT, tint))
+        canvas.fill(tint, r.clip(canvas.get_rect()), special_flags=pygame.BLEND_MULT)
     for rect in (pygame.Rect(0, 0, W, r.top), pygame.Rect(0, r.bottom, W, H - r.bottom),
                  pygame.Rect(0, r.top, r.left, r.h), pygame.Rect(r.right, r.top, W - r.right, r.h)):
         rect = rect.clip(canvas.get_rect())
         if rect.w > 0 and rect.h > 0:
-            canvas.fill(_OUT, rect, special_flags=pygame.BLEND_MULT)
-    canvas.blit(m, r)
+            canvas.fill(out, rect, special_flags=pygame.BLEND_MULT)
+    canvas.blit(m, r, special_flags=pygame.BLEND_MULT)
 
 
 # ----------------------------------------------------------------------
@@ -286,6 +300,9 @@ class GameOver:
                               flow.roles[u] == "cindaku", u in getattr(flow, "quit", ())))
         self.btn = pygame.Rect(0, 0, 0, 0)
         self.t0 = pygame.time.get_ticks()
+        self.xp = None            # (rincian [(label, xp)], total) bila pemain berhak XP
+        self.xp_state = ""        # "" | "wait" | "ok" | "err" | "local"
+        self.level = None         # (level, xp di level, xp butuh) setelah klaim berhasil
 
     def handle_event(self, ev, size):
         """True bila pemain memilih kembali ke lobby (Enter baru berlaku setelah 2 detik,
@@ -314,12 +331,53 @@ class GameOver:
         screen.blit(t, t.get_rect(midtop=(W // 2, int(H * 0.08))))
         y = int(H * 0.08) + t.get_height() + int(18 * u)
         rh = ui.text_h(ks) + int(8 * u)
+        cx = W // 2
+        if self.xp and W >= 700:
+            cx = int(W * 0.26)
+            self._draw_xp(screen, int(W * 0.50), y, int(W * 0.46), u, ks)
         for name, role, alive, is_c, quit_ in self.rows:
             if y + rh > self.btn.top - 6:
                 break
             line = "%s  -  %s%s" % (name, role, "" if alive else ("  (keluar)" if quit_ else "  (tewas)"))
             s = ui.text_surf(line, ks, (230, 110, 110) if is_c else (ui.WHITE if alive else ui.GRAY), ui.SHADOW)
-            screen.blit(s, s.get_rect(midtop=(W // 2, y)))
+            screen.blit(s, s.get_rect(midtop=(cx, y)))
             y += rh
         ui.draw_mc_button(screen, self.btn, "Kembali ke Lobby", ks,
                           hover=self.btn.collidepoint(pygame.mouse.get_pos()))
+
+    def _draw_xp(self, screen, x, y, w, u, ks):
+        rows, total, coins = self.xp
+        lh = ui.text_h(ks) + int(6 * u)
+        h = (len(rows) + 4) * lh + int(16 * u)
+        r = pygame.Rect(x, y, w, h)
+        bg = pygame.Surface(r.size, pygame.SRCALPHA)
+        bg.fill((0, 0, 0, 170))
+        screen.blit(bg, r.topleft)
+        pygame.draw.rect(screen, (150, 120, 60), r, 2)
+        pad = int(10 * u)
+        cx_xp, cx_coin = r.right - pad - int(w * 0.30), r.right - pad          # kolom XP dan Koin (rata kanan)
+        yy = r.y + int(8 * u)
+        screen.blit(ui.text_surf("HADIAH", ks, ui.GOLD, ui.SHADOW), (r.x + pad, yy))
+        for txt, cx in (("XP", cx_xp), ("Koin", cx_coin)):
+            t = ui.text_surf(txt, ks, ui.GOLD, ui.SHADOW)
+            screen.blit(t, (cx - t.get_width(), yy))
+        yy += lh
+        label_w = cx_xp - r.x - pad * 3 - int(w * 0.12)
+
+        def line(label, a, b, col_l, col_v):
+            screen.blit(ui.text_surf(ui.clip_text(label, ks, label_w), ks, col_l, ui.SHADOW), (r.x + pad, yy))
+            for val, cx in ((a, cx_xp), (b, cx_coin)):
+                v = ui.text_surf(val, ks, col_v, ui.SHADOW)
+                screen.blit(v, (cx - v.get_width(), yy))
+        for label, xp_, coin in rows:
+            line(label, "+%d" % xp_, "+%d" % coin, ui.WHITE, ui.GREEN)
+            yy += lh
+        line("Total", "+%d" % total, "+%d" % coins, ui.GOLD, ui.GOLD)
+        yy += lh
+        note = {"wait": "Menyimpan ke akun...", "err": "Gagal menyimpan (cek koneksi)",
+                "local": "Mode lokal: tidak disimpan"}.get(self.xp_state, "")
+        if self.xp_state == "ok" and self.level:
+            note = "Level %d  (%d/%d XP)" % self.level
+        if note:
+            col = ui.GREEN if self.xp_state == "ok" else (ui.RED if self.xp_state == "err" else ui.GRAY)
+            screen.blit(ui.text_surf(ui.clip_text(note, ks, w - pad * 2), ks, col, ui.SHADOW), (r.x + pad, yy))
