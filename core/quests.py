@@ -47,11 +47,17 @@ SIDE = {
     "wash":     {"name": "Cuci tangan di sumur", "need": 1, "src": "water", "hold": 5.0, "fx": "cam",
                  "reward": "Sulit terlihat Cindaku"},
     "mappiece": {"name": "Cari pecahan peta", "need": 2, "src": "mappiece", "hold": 2.0, "fx": "map",
-                 "reward": "Peta titik quest"},
+                 "reward": "Peta titik quest", "nights": 2},
     "pouch":    {"name": "Isi kantong",      "need": 2, "src": "pouch",    "hold": 2.0, "fx": "jump",
                  "reward": "Lompatan tinggi"},
 }
 SIDE_ORDER = tuple(SIDE)
+# Quest sampingan bertahap (need > 1) menyimpan progresnya antar malam sampai selesai; hadiah dengan "nights" = 2
+# berlaku untuk 2 malam (malam selesai + malam berikutnya).
+
+# Jumlah titik AKTIF per jenis tiap malam (dipilih acak dari semua kandidat di quest_points.json; sama di semua pemain)
+ACTIVE_PER_KIND = {"wood": 4, "twig": 4, "water": 3, "straw": 3, "flint": 3, "herb": 5, "amulet": 2,
+                   "lantern": 2, "mappiece": 3, "pouch": 3}
 
 # ---- efek hadiah sampingan ----
 SPEED_MULT = 1.4           # fx "speed"
@@ -84,6 +90,30 @@ def load_points(base_dir, map_objects=None):
     return pts
 
 
+_ACTIVE_CACHE = {}
+
+
+def active_points(points, seed):
+    """Subset titik quest yang aktif malam ini (deterministik dari `seed`, sehingga semua pemain melihat yang sama).
+    Tanpa seed (siang) semua titik dikembalikan. Titik 'bonfire' selalu ikut."""
+    if not seed:
+        return points
+    key = (seed, id(points))
+    out = _ACTIVE_CACHE.get(key)
+    if out is None:
+        out = {}
+        for kind, lst in points.items():
+            k = ACTIVE_PER_KIND.get(kind)
+            if k is None or len(lst) <= k:
+                out[kind] = list(lst)
+            else:
+                idx = sorted(random.Random("%s:%s" % (seed, kind)).sample(range(len(lst)), k))
+                out[kind] = [lst[i] for i in idx]
+        _ACTIVE_CACHE.clear()
+        _ACTIVE_CACHE[key] = out
+    return out
+
+
 def nearest_point(points, kind, x, y, rng=INTERACT_RANGE, skip=()):
     """(id, (px, py)) titik `kind` terdekat dalam jangkauan (id di `skip` dilewati), atau None. id = 'kind:indeks'."""
     best, best_d = None, rng * rng
@@ -101,6 +131,8 @@ def nearest_point(points, kind, x, y, rng=INTERACT_RANGE, skip=()):
 class QuestState:
     def __init__(self):
         self.fire_carry = 0            # persen api di luar malam (terbawa antar malam)
+        self.side_carry = {}           # uid -> {"t": jenis, "n": progres} quest sampingan bertahap yang belum selesai
+        self.fx_carry = {}             # uid -> [nama efek, sisa malam] hadiah yang masih berlaku malam depan
         self.reset()
 
     def reset(self):
@@ -112,6 +144,7 @@ class QuestState:
         self.sab_n = 0         # jumlah sabotase malam ini
         self.sab_cd = 0.0      # sisa jeda sabotase (detik), hanya untuk tampilan; host memakai sab_ready_at
         self.sab_ready_at = 0.0
+        self.seed = ""         # benih pemilihan titik aktif malam ini
 
     @property
     def active(self):
@@ -121,6 +154,7 @@ class QuestState:
     def new_night(self, cycle, uids, seed="", fire0=0):
         """Bagikan quest untuk malam baru ke `uids` (pemain hidup non-Cindaku). fire0 = persen api terbawa."""
         self.reset()
+        self.seed = "%s:%s" % (seed, cycle)
         uids = sorted(str(u) for u in uids)
         self.fire0 = max(0, min(100, int(fire0)))
         if not uids:
@@ -141,8 +175,15 @@ class QuestState:
         types = list(SIDE_ORDER)
         rng.shuffle(types)
         for i, u in enumerate(order):
-            self.side[u] = {"t": types[i % len(types)], "pts": [], "done": False}
-            self.fx[u] = []
+            sc, fxc = self.side_carry.get(u), self.fx_carry.get(u)
+            if sc and sc["t"] in SIDE:                       # lanjutkan quest bertahap semalam
+                t, n0 = sc["t"], int(sc["n"])
+            else:
+                t, n0 = types[i % len(types)], 0
+                if fxc and SIDE[t]["fx"] == fxc[0]:          # hadiah itu masih aktif: ambil quest lain
+                    t = next((x for x in types[i % len(types):] + types if SIDE[x]["fx"] != fxc[0]), t)
+            self.side[u] = {"t": t, "pts": [], "done": False, "n0": n0}
+            self.fx[u] = [fxc[0]] if fxc else []
 
     def gain(self):
         """Persen api per bahan yang disetor (semua bahan selesai = 100%)."""
@@ -194,9 +235,10 @@ class QuestState:
             if pt.split(":")[0] != info["src"]:
                 return False
             sd["pts"].append(pt)
-            if len(sd["pts"]) >= info["need"]:
+            if self.side_n(sd) >= info["need"]:
                 sd["done"] = True
-                self.fx.setdefault(uid, []).append(info["fx"])
+                if info["fx"] not in self.fx.setdefault(uid, []):
+                    self.fx[uid].append(info["fx"])
             return True
         if what == "sabotage":                       # pemanggil (GameFlow) sudah memastikan pelaku = Cindaku hidup
             if int(ev.get("sn", 0)) != self.sab_n:          # kiriman ulang dari keputusan lama / sudah diterapkan
@@ -204,8 +246,8 @@ class QuestState:
             if self.sab_n >= SAB_MAX or now < self.sab_ready_at or not self.order:
                 return False
             i = self.order.pop()
-            self.items[i]["done"] = False
-            self.items[i]["got"] = False
+            self.items[i]["done"] = False          # bahan kembali "dibawa": pemilik cukup menyetor ulang
+            self.items[i]["got"] = True
             self.sab_n += 1
             self.sab_ready_at = now + SAB_COOLDOWN
             return True
@@ -235,7 +277,8 @@ class QuestState:
             return None
         return {"i": [[it["k"], it["who"], int(it["got"]), int(it["done"])] for it in self.items],
                 "o": list(self.order), "f0": self.fire0,
-                "s": {u: [s["t"], list(s["pts"]), int(s["done"])] for u, s in self.side.items()},
+                "s": {u: [s["t"], list(s["pts"]), int(s["done"]), s.get("n0", 0)] for u, s in self.side.items()},
+                "sd": self.seed,
                 "x": {u: list(v) for u, v in self.fx.items() if v},
                 "sn": self.sab_n, "sc": round(max(0.0, self.sab_ready_at - now), 1)}
 
@@ -247,13 +290,46 @@ class QuestState:
             self.items.append({"k": k, "who": str(who), "got": bool(got), "done": bool(done)})
         self.order = [int(i) for i in d.get("o") or []]
         self.fire0 = int(d.get("f0", 0))
-        for u, (t, pts, done) in (d.get("s") or {}).items():
-            self.side[str(u)] = {"t": t, "pts": list(pts), "done": bool(done)}
+        self.seed = d.get("sd", "")
+        for u, v in (d.get("s") or {}).items():
+            t, pts, done = v[0], v[1], v[2]
+            self.side[str(u)] = {"t": t, "pts": list(pts), "done": bool(done), "n0": int(v[3]) if len(v) > 3 else 0}
         for u, v in (d.get("x") or {}).items():
             self.fx[str(u)] = list(v)
         self.sab_n = int(d.get("sn", 0))
         self.sab_cd = float(d.get("sc", 0.0))
         self.sab_ready_at = now + self.sab_cd
+
+    def end_night(self):
+        """Subuh (host): simpan progres sampingan bertahap & sisa hadiah multi-malam, lalu kosongkan malam."""
+        fxc = {u: [f, l - 1] for u, (f, l) in self.fx_carry.items() if l - 1 > 0}
+        sc = {}
+        for u, sd in self.side.items():
+            info = SIDE[sd["t"]]
+            if sd["done"]:
+                if info.get("nights", 1) > 1:
+                    fxc[u] = [info["fx"], info["nights"] - 1]
+                sc.pop(u, None)
+            elif info["need"] > 1 and self.side_n(sd) > 0:
+                sc[u] = {"t": sd["t"], "n": self.side_n(sd)}
+        for u, v in self.side_carry.items():             # pemain yang tak ikut malam ini tetap menyimpan progres
+            if u not in self.side:
+                sc[u] = v
+        self.side_carry, self.fx_carry = sc, fxc
+        self.reset()
+
+    def to_carry(self):
+        return {"s": {u: [v["t"], v["n"]] for u, v in self.side_carry.items()}, "x": dict(self.fx_carry)}
+
+    def from_carry(self, d):
+        d = d or {}
+        self.side_carry = {str(u): {"t": v[0], "n": int(v[1])} for u, v in (d.get("s") or {}).items()}
+        self.fx_carry = {str(u): [v[0], int(v[1])] for u, v in (d.get("x") or {}).items()}
+
+    @staticmethod
+    def side_n(sd):
+        """Progres quest sampingan (termasuk yang terbawa dari malam sebelumnya)."""
+        return int(sd.get("n0", 0)) + len(sd["pts"])
 
     # ------------------------------------------------------------------ pertanyaan
     def delivered(self):
@@ -337,7 +413,9 @@ class QuestState:
         for k in ITEM_KINDS:
             tot = sum(1 for it in self.items if it["k"] == k)
             if tot:
-                out.append((PART[k]["name"], "%d/%d" % (sum(1 for it in self.items if it["k"] == k and it["done"]), tot)))
+                done = sum(1 for it in self.items if it["k"] == k and it["done"])
+                carry = sum(1 for it in self.items if it["k"] == k and it["got"] and not it["done"])
+                out.append((PART[k]["name"], "%d/%d" % (done, tot) + (" (dibawa %d)" % carry if carry else "")))
         fl = next((it for it in self.items if it["k"] == "flint"), None)
         if fl:
             out.append(("Nyalakan api", "Sudah" if fl["done"] else ("Dibawa" if fl["got"] else "Belum")))

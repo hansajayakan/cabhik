@@ -322,10 +322,10 @@ async def run_play(screen, ctx):
                 touch.enabled = not touch.enabled            # uji kontrol sentuh di PC
                 touch.reset()
                 continue
-            if qui.info_open:                                 # panel api unggun terbuka
-                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_i, pygame.K_ESCAPE)) or (
-                        event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
-                    qui.info_open = False
+            if qui.modal:                                     # popup quest / info api terbuka
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_i, pygame.K_q, pygame.K_ESCAPE)) or (
+                        event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN)):
+                    qui.close_all()
                 continue
             if not hud.blocking and fade is None and (touch.enabled or event.type == pygame.FINGERDOWN):
                 if touch.handle_event(event, (W, H)):
@@ -361,7 +361,7 @@ async def run_play(screen, ctx):
                 return
 
         # --- tombol sentuh (sekali tekan)
-        if hud.blocking or fade is not None or picker or over_ui or chat.open or qui.info_open:
+        if hud.blocking or fade is not None or picker or over_ui or chat.open or qui.modal:
             touch.edge.clear()
         else:
             if touch.pressed("jump"):
@@ -456,7 +456,7 @@ async def run_play(screen, ctx):
                     if info:
                         hud.menu.say("Quest sampingan selesai! %s sampai subuh." % info["reward"], 4.0)
                 elif kind == "sabotage":
-                    hud.menu.say("Api unggun diganggu! Sebagian bahan hilang.", 4.0)
+                    hud.menu.say("Api unggun diganggu! Satu setoran hilang, setor ulang.", 4.0)
                 elif kind == "fire":
                     if eff[1] >= 100:
                         hud.menu.say("Api unggun menyala! Pandangan warga meluas.", 4.0)
@@ -511,7 +511,7 @@ async def run_play(screen, ctx):
 
         # Saat prolog tampil / menu terbuka / transisi pintu, gerak dikunci (heartbeat jaringan tetap jalan)
         dup = bool(network and time.time() - getattr(network, "duplicate_seen", 0.0) < 8.0)
-        blocked = bool(hud.blocking or fade or picker or over_ui or chat.open or qui.info_open)   # duplikat akun hanya peringatan, tidak mengunci gerak
+        blocked = bool(hud.blocking or fade or picker or over_ui or chat.open or qui.modal)   # duplikat akun hanya peringatan, tidak mengunci gerak
         keys = play_ui.NoKeys() if blocked else pygame.key.get_pressed()
         fxs = flow.quests.fx.get(str(my_uid), ()) if (flow and flow.phase == "night") else ()
         player.speed_mult = Q.SPEED_MULT if "speed" in fxs else 1.0
@@ -526,9 +526,10 @@ async def run_play(screen, ctx):
                 [obstacles[i] for i in player.hitbox.inflate(96, 96).collidelistall(obstacles)] if obstacles else [])
         player.move(keys, near, cur.width, cur.height, dt, axis=axis)
 
+        qp = Q.active_points(qpoints, flow.quests.seed) if (flow and flow.quests.active) else qpoints   # titik aktif malam ini
         # --- Quest malam: titik terdekat & tombol kerja (F atau tombol sentuh, ditahan)
         work_down = (not blocked) and (keys[pygame.K_f] or touch.held("work"))
-        for msg in qui.update(flow, my_uid, qpoints, (player.hitbox.centerx, player.hitbox.bottom), dt, work_down,
+        for msg in qui.update(flow, my_uid, qp, (player.hitbox.centerx, player.hitbox.bottom), dt, work_down,
                               scene == "village" and not player.ghost and fade is None):
             hud.menu.say(msg, 2.2)
 
@@ -696,7 +697,7 @@ async def run_play(screen, ctx):
 
         # --- Ikon titik quest yang relevan untukku (malam, di desa)
         if q_on and flow.has_quests() and not player.ghost:
-            qui.draw_markers(canvas, (cam_x, cam_y), qpoints, flow.quests.my_tasks(my_uid), now)
+            qui.draw_markers(canvas, (cam_x, cam_y), qp, flow.quests.my_tasks(my_uid), now)
 
         # --- Suasana malam: peta dikalikan warna biru gelap (halus naik/turun)
         if flow:
@@ -775,7 +776,7 @@ async def run_play(screen, ctx):
                 for t in flow.quests.my_tasks(my_uid):
                     skip = set(t.get("skip") or ())
                     col = quest_ui.ICON_COLORS.get(t["pt_kind"], (255, 255, 255))
-                    marks += [(px, py, col) for i, (px, py) in enumerate(qpoints.get(t["pt_kind"], ()))
+                    marks += [(px, py, col) for i, (px, py) in enumerate(qp.get(t["pt_kind"], ()))
                               if "%s:%d" % (t["pt_kind"], i) not in skip]
             mini_rect = minimap.draw(screen, view, (player.hitbox.centerx, player.hitbox.bottom), my_door_pt, dots,
                                      bool(flow and flow.is_night), marks)

@@ -21,12 +21,14 @@ from core.tilemap import load_map  # noqa: E402
 
 # jenis: (jumlah, tanda_peta, jarak_maks_ke_tanda). Titik ditaruh di tanah yang BISA DIINJAK dekat tanda
 # (tanda dicatat loader peta: air, batang pohon, sawah, batu, tanaman). Tanpa tanda = acak.
-COUNTS = [("wood", 5, "tree", 56), ("twig", 5, "tree", 90), ("straw", 4, "farm", 56), ("water", 4, "water", 52),
-          ("flint", 3, "rock", 56), ("herb", 6, "veg", 56), ("amulet", 2, None, 0), ("lantern", 2, None, 0),
-          ("mappiece", 2, None, 0), ("pouch", 4, None, 0)]
+COUNTS = [("wood", 10, "tree", 56), ("twig", 10, "tree", 90), ("straw", 6, "farm", 56), ("water", 6, "water", 52),
+          ("flint", 6, "rock", 56), ("herb", 10, "veg", 56), ("amulet", 5, None, 0), ("lantern", 5, None, 0),
+          ("mappiece", 6, None, 0), ("pouch", 8, None, 0)]
+# Jumlah ini adalah KANDIDAT; tiap malam hanya sebagian yang aktif (quests.ACTIVE_PER_KIND), supaya posisi tak dihafal.
+MAX_FIRE = {"wood": 650, "twig": 650, "straw": 650, "herb": 650, "flint": 700}     # sumber bahan tidak terlalu jauh dari api
 FAR = {"amulet"}                      # jenis yang ditaruh jauh dari api unggun
 MARGIN = 20                           # jarak aman dari tabrakan (px dunia)
-MIN_GAP = 90                          # jarak minimum antar titik
+MIN_GAP = 70                          # jarak minimum antar titik
 
 
 def main():
@@ -60,6 +62,12 @@ def main():
         if mark and gm.tile_marks.get(mark):
             ms = gm.tile_marks[mark]
             anch = [p for p in cands if any(dist(p, m) <= reach for m in ms)]
+            if kind == "water" and anch:               # tepi sungai TERDEKAT dengan api unggun
+                anch.sort(key=lambda p: dist(p, fire))
+                anch = anch[:max(40, len(anch) // 5)]
+            elif kind in MAX_FIRE:
+                near_fire = [p for p in anch if dist(p, fire) <= MAX_FIRE[kind]]
+                anch = near_fire or anch
             if anch:
                 pool = anch
             else:

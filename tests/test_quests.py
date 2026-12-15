@@ -191,6 +191,46 @@ def test_dawn_resets_and_reassign_on_death():
     assert not host.quests.active
 
 
+def test_sabotage_keeps_item_carried():
+    q = Q.QuestState()
+    q.new_night(1, ["b", "c"], "s", 0)
+    i = next(i for i in q.my_items("b") if q.items[i]["k"] != "flint")
+    assert q.host_action("b", {"what": "get", "key": i}) and q.host_action("b", {"what": "deliver", "key": i})
+    assert q.host_action("x", {"what": "sabotage", "sn": 0}, 100.0)
+    assert q.items[i]["got"] and not q.items[i]["done"]                  # cukup setor ulang
+    assert any(t["what"] == "deliver" and t["key"] == i and not t["blocked"] for t in q.my_tasks("b"))
+
+
+def test_side_progress_and_reward_carry():
+    q = Q.QuestState()
+    q.new_night(1, ["b", "c"], "s", 0)
+    q.side["b"] = {"t": "mappiece", "pts": [], "done": False, "n0": 0}
+    assert q.host_action("b", {"what": "side", "pt": "mappiece:0"})
+    q.end_night()
+    assert q.side_carry["b"] == {"t": "mappiece", "n": 1}
+    q.new_night(2, ["b", "c"], "s", 0)
+    sd = q.side["b"]
+    assert sd["t"] == "mappiece" and sd["n0"] == 1                       # tersisa 1 pecahan
+    assert q.host_action("b", {"what": "side", "pt": "mappiece:1"})
+    assert sd["done"] and q.has_fx("b", "map")
+    q.end_night()
+    assert q.fx_carry["b"] == ["map", 1] and "b" not in q.side_carry
+    q.new_night(3, ["b", "c"], "s", 0)
+    assert q.has_fx("b", "map") and q.side["b"]["t"] != "mappiece"      # hadiah malam ke-2, quest lain
+    q.end_night()
+    assert "b" not in q.fx_carry                                         # lalu habis
+    snap = Q.QuestState()
+    snap.from_carry(q.to_carry())
+
+
+def test_active_points_rotate():
+    pts = {"wood": [(i, i) for i in range(10)], "bonfire": [(5, 5)]}
+    a, b = Q.active_points(pts, "x:1"), Q.active_points(pts, "x:2")
+    assert len(a["wood"]) == Q.ACTIVE_PER_KIND["wood"] and a["bonfire"] == [(5, 5)]
+    assert a == Q.active_points(pts, "x:1") and a["wood"] != b["wood"]
+    assert Q.active_points(pts, "") is pts
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

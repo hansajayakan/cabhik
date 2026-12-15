@@ -71,7 +71,7 @@ def _draw_icon(kind, size):
 class QuestUI:
     def __init__(self, base_dir):
         self.base_dir = base_dir
-        self.bar_open = True
+        self.bar_open = False         # popup quest (Q); tertutup di awal
         self.info_open = False
         self.hold_t = 0.0
         self.target = None            # {"task", "pt", "pos"}: titik yang sedang dalam jangkauan
@@ -196,7 +196,7 @@ class QuestUI:
                 hit = Q.nearest_point(points, task["pt_kind"], fx, fy, rng, skip=set(task.get("skip") or ()))
                 if hit is None:
                     continue
-                d = (hit[1][0] - fx) ** 2 + (hit[1][1] - fy) ** 2
+                d = (hit[1][0] - fx) ** 2 + (hit[1][1] - fy) ** 2 + (10 ** 7 if task["blocked"] else 0)    # yang bisa dikerjakan didahulukan
                 if d < best_d:
                     best, best_d = {"task": task, "pt": hit[0], "pos": hit[1]}, d
         self.target = best
@@ -223,6 +223,14 @@ class QuestUI:
         return msgs
 
     # ------------------------------------------------------------ HUD
+    @property
+    def modal(self):
+        """Ada popup (quest / info api) yang terbuka: input permainan dikunci."""
+        return self.bar_open or self.info_open
+
+    def close_all(self):
+        self.bar_open = self.info_open = False
+
     def toggle_bar(self):
         self.bar_open = not self.bar_open
 
@@ -233,7 +241,7 @@ class QuestUI:
         pygame.draw.rect(screen, border, rect, 2)
 
     def draw_bar(self, screen, flow, me, touch):
-        """Quest bar di kiri layar."""
+        """Daftar quest: popup di tengah (tombol Q), seperti menu burger. Tertutup: hanya chip kecil di kiri."""
         if not flow or not flow.quest_ui_on():
             return None
         W, H = screen.get_size()
@@ -249,7 +257,7 @@ class QuestUI:
             self._panel(screen, r, px)
             screen.blit(s, s.get_rect(center=r.center))
             return r
-        w = int(232 * u)
+        w = min(W - int(24 * u), int(280 * u))
         lines = []            # (teks, warna, skala)
         pct = qs.percent()
         lines.append((("API UNGGUN" if flow.can_sabotage() else "QUEST MALAM") + ("" if touch else "  [Q] tutup"), ui.GOLD, ks))
@@ -281,15 +289,17 @@ class QuestUI:
                 lines.append(("[x] %s" % info["name"], ui.GREEN, ks))
                 lines.append(("Aktif: %s" % info["reward"], ui.GREEN, ks))
             else:
-                lines.append(("[ ] %s %d/%d" % (info["name"], len(sd["pts"]), info["need"]), ui.WHITE, ks))
+                lines.append(("[ ] %s %d/%d" % (info["name"], Q.QuestState.side_n(sd), info["need"]), ui.WHITE, ks))
                 lines.append(("Hadiah: %s" % info["reward"], (150, 190, 255), ks))
         pad, lh = int(8 * u), ui.text_h(ks) + int(4 * u)
         wrapped = []
         for text, col, sc in lines:
             for part in wrap_text(text, sc, w - pad * 2):
                 wrapped.append((part, col, sc))
-        r = pygame.Rect(x, y, w, len(wrapped) * lh + pad * 2 + int(8 * u))
-        self._panel(screen, r, px, (150, 120, 60))
+        r = pygame.Rect(0, 0, w, len(wrapped) * lh + pad * 2 + int(8 * u))
+        r.center = (W // 2, H // 2)
+        ui.draw_dim(screen, 140)
+        self._panel(screen, r, px, (150, 120, 60), 235)
         yy = r.y + pad
         for text, col, sc in wrapped:
             screen.blit(ui.text_surf(text, sc, col, ui.SHADOW), (r.x + pad, yy))
