@@ -67,6 +67,7 @@ FPS_LOG_EVERY = 5.0       # detik; cetak FPS ke console browser (bantu diagnosa)
 
 async def run_play(screen, ctx):
     clock = pygame.time.Clock()
+    screen = pygame.display.get_surface() or screen
 
     # Ambil data dari context
     player = ctx["player"]
@@ -119,6 +120,15 @@ async def run_play(screen, ctx):
 
     # HUD: prolog teks berjalan, tombol hamburger, badge peran
     hud = play_ui.PlayHUD(player.role)
+
+    def toggle_quality():
+        q = "low" if ctx.get("quality", "normal") == "normal" else "normal"
+        ctx["quality"] = q
+        web_bridge.pref_set("quality", q)
+        web_bridge.reset_fit()
+        return "Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal")
+    hud.menu.quality_cb = toggle_quality
+    hud.menu.quality_label = lambda: "Grafis: %s" % ("Rendah" if ctx.get("quality") == "low" else "Normal")
     hud.begin()
     if flow and getattr(flow, "rejoin", False):          # masuk kembali di tengah game: tanpa prolog
         hud.dialog.idx = len(hud.dialog.lines)
@@ -260,7 +270,8 @@ async def run_play(screen, ctx):
         dt = min(now - last_time, 0.05)  # batasi agar tidak loncat saat tab blur
         last_time = now
 
-        clock.tick(60)
+        clock.tick(30 if ctx.get("quality") == "low" else 60)
+        screen = web_bridge.fit_screen(screen, ctx)
         W = screen.get_width()
         H = screen.get_height()
         ctx["WIDTH"] = W

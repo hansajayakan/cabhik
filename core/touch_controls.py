@@ -24,6 +24,7 @@ TOP = {
     "quest": ("Q", "left", 30, 104, 22),
     "chat": ("Chat", "right", 112, 32, 24),
 }
+TS = 1.3                          # tombol sentuh dibuat lebih besar dari UI biasa (layar logis HP kecil)
 EDGE = ("jump", "act", "info", "quest", "chat")   # sekali tekan; "work" = ditahan
 
 
@@ -38,10 +39,11 @@ class TouchControls:
         self.visible = {"jump": True, "act": False, "work": False, "info": False, "quest": True, "chat": False}
         self.pending_label = {"work": "Kerja", "act": "E"}
         self._geom = {}
+        self._cache = {}
 
     # ------------------------------------------------------------ geometri
     def layout(self, W, H):
-        u = _metrics(W, H)[0]
+        u = _metrics(W, H)[0] * TS
         g = {}
         for name, (_l, ox, oy, r) in BTN.items():
             g[name] = ((W - int(ox * u), H - int(oy * u)), int(r * u))
@@ -53,7 +55,7 @@ class TouchControls:
         return g
 
     def default_stick(self, W, H):
-        u = _metrics(W, H)[0]
+        u = _metrics(W, H)[0] * TS
         return (int(100 * u), H - int(100 * u))
 
     def _hit_button(self, pos):
@@ -114,7 +116,7 @@ class TouchControls:
         return False
 
     def _clamp_center(self, pos, W, H):
-        u = _metrics(W, H)[0]
+        u = _metrics(W, H)[0] * TS
         r = int(70 * u)
         return (max(r, min(W // 2, pos[0])), max(int(H * 0.3) + r, min(H - r, pos[1])))
 
@@ -123,7 +125,7 @@ class TouchControls:
         """(ax, ay) -1..1 dari joystick, atau None."""
         if self.stick_id is None or self.stick_c is None or self.stick_p is None:
             return None
-        u = _metrics(*size)[0]
+        u = _metrics(*size)[0] * TS
         rad = 60 * u
         dx, dy = self.stick_p[0] - self.stick_c[0], self.stick_p[1] - self.stick_c[1]
         mag = (dx * dx + dy * dy) ** 0.5
@@ -143,40 +145,47 @@ class TouchControls:
         return name in self.fingers.values()
 
     # ------------------------------------------------------------ gambar
+    def _disc(self, r, fill, ring, ring_w):
+        """Lingkaran semi-transparan kecil (di-cache) -- jauh lebih ringan daripada lapisan penuh layar."""
+        key = (r, fill, ring, ring_w)
+        surf = self._cache.get(key)
+        if surf is None:
+            surf = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            c = (r + 1, r + 1)
+            pygame.draw.circle(surf, fill, c, r)
+            if ring_w:
+                pygame.draw.circle(surf, ring, c, r, ring_w)
+            self._cache[key] = surf
+        return surf
+
     def draw(self, screen):
         if not self.enabled:
             return
         W, H = screen.get_size()
         g = self.layout(W, H)
         u = self._u
-        layer = pygame.Surface((W, H), pygame.SRCALPHA)
+        rw = max(2, int(3 * u))
         c = self.stick_c or self.default_stick(W, H)
         base_r = int(60 * u)
-        pygame.draw.circle(layer, (255, 255, 255, 40 if self.stick_id is None else 70), c, base_r)
-        pygame.draw.circle(layer, (255, 255, 255, 110), c, base_r, max(2, int(3 * u)))
+        active = self.stick_id is not None
+        d = self._disc(base_r, (255, 255, 255, 70 if active else 40), (255, 255, 255, 110), rw)
+        screen.blit(d, d.get_rect(center=c))
         kp = c
-        if self.stick_p is not None and self.stick_id is not None:
+        if self.stick_p is not None and active:
             dx, dy = self.stick_p[0] - c[0], self.stick_p[1] - c[1]
             mag = (dx * dx + dy * dy) ** 0.5
             if mag > base_r:
                 dx, dy = dx * base_r / mag, dy * base_r / mag
             kp = (int(c[0] + dx), int(c[1] + dy))
-        pygame.draw.circle(layer, (255, 230, 150, 170), kp, int(26 * u))
-        for name, ((cx, cy), r) in g.items():
-            if not self.visible.get(name):
-                continue
-            down = self.held(name)
-            pygame.draw.circle(layer, (0, 0, 0, 150), (cx, cy), r)
-            pygame.draw.circle(layer, (255, 220, 120, 230 if down else 150), (cx, cy), r, max(2, int(3 * u)))
-            if down:
-                pygame.draw.circle(layer, (255, 220, 120, 90), (cx, cy), r - 2)
-        screen.blit(layer, (0, 0))
+        d = self._disc(int(26 * u), (255, 230, 150, 170), None, 0)
+        screen.blit(d, d.get_rect(center=kp))
         k = max(1, round(u * 2)) - 1 or 1
         for name, ((cx, cy), r) in g.items():
             if not self.visible.get(name):
                 continue
+            down = self.held(name)
+            d = self._disc(r, (110, 85, 30, 190) if down else (0, 0, 0, 150), (255, 220, 120, 230 if down else 150), rw)
+            screen.blit(d, d.get_rect(center=(cx, cy)))
             label = self.pending_label.get(name) or (BTN.get(name) or TOP.get(name))[0]
-            s = ui.text_surf(label, k, ui.WHITE, ui.SHADOW)
-            if s.get_width() > r * 1.8:
-                s = ui.text_surf(label, 1, ui.WHITE, ui.SHADOW)
+            s = ui.fit_label(label, k, ui.WHITE, ui.SHADOW, int(r * 1.7))
             screen.blit(s, s.get_rect(center=(cx, cy)))

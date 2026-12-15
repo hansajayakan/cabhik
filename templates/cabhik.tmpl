@@ -237,6 +237,8 @@ function show_infobox() {
     <!-- CABHIK: satu viewport saja (sebelumnya ada dua dan yang kedua menimpa yang pertama) + cegah zoom/scroll di HP -->
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0a0a0a">
+    <link rel="manifest" href="manifest.webmanifest">
     <meta name="apple-mobile-web-app-capable" content="yes"/>
 
     <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
@@ -288,6 +290,16 @@ function show_infobox() {
             user-select: none;
             overscroll-behavior: none;
             -webkit-tap-highlight-color: transparent;
+        }
+
+        /* CABHIK: HP dalam posisi portrait -> minta diputar ke landscape */
+        #cabhik-rotate { display: none; }
+        @media (orientation: portrait) and (pointer: coarse) {
+            #cabhik-rotate {
+                display: flex; position: fixed; inset: 0; z-index: 2147483000;
+                align-items: center; justify-content: center; text-align: center; padding: 24px;
+                background: #0a0a0a; color: #e8c872; font: 600 20px/1.5 'Quicksand', sans-serif;
+            }
         }
 
         /* Canvas pygame: isi seluruh body, biarkan pygbag yg atur ukurannya */
@@ -503,6 +515,7 @@ height="720px"
     <div id="infobox">Loading, please wait ...</div>
 
     <div id=html></div>
+    <div id="cabhik-rotate">Putar HP ke mode landscape (mendatar) untuk bermain CABHIK</div>
 
     <div id=crt class=bottomright >
         <div id="system" hidden>

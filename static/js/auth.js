@@ -8,6 +8,19 @@ const SUPABASE_KEY = 'sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW';
 // "ReferenceError: Cannot access 'supabase' before initialization".
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// HP: layar penuh + kunci landscape (hanya berhasil dari sentuhan pengguna; kalau ditolak browser, diabaikan --
+// overlay "putar HP" di template tetap meminta pemain memutar sendiri).
+function cabhikGoLandscape() {
+    try {
+        if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) return;
+        const el = document.documentElement;
+        const fs = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : Promise.resolve();
+        Promise.resolve(fs).catch(() => { }).then(() => {
+            if (screen.orientation && screen.orientation.lock) return screen.orientation.lock('landscape');
+        }).catch(() => { });
+    } catch (e) { }
+}
+
 // Fungsi Ganti Tab UI (Masuk vs Daftar)
 function pindahTab(tab) {
     document.querySelectorAll('.form-section').forEach(el => el.classList.remove('aktif'));
@@ -96,6 +109,7 @@ async function prosesLogin() {
         return tunjukkanNotif('Email dan Sandi tidak boleh kosong!', 'error');
     }
 
+    cabhikGoLandscape();                      // harus di dalam sentuhan pengguna, sebelum await apa pun
     tunjukkanNotif('Mengetuk gerbang desa...', 'sukses');
 
     const { data, error } = await sb.auth.signInWithPassword({ email: email, password: pass });

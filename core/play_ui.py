@@ -155,6 +155,8 @@ class GameMenu:
         self.buttons = {}
         self.m = (1.0, 2, 1, 3)
         self.toast = ("", 0.0)
+        self.quality_cb = None        # dipasang layar game: ganti kualitas grafis, return label sekarang
+        self.quality_label = lambda: "Settings"
         self.exit_armed = 0.0         # Exit butuh dua klik (konfirmasi) supaya tidak keluar tak sengaja
 
     def say(self, text, seconds=2.2):
@@ -198,7 +200,10 @@ class GameMenu:
                         if name == "resume":
                             self.open = False
                         elif name == "settings":
-                            self.say("Settings belum tersedia (segera hadir).")
+                            if self.quality_cb:
+                                self.say(self.quality_cb(), 2.5)
+                            else:
+                                self.say("Settings belum tersedia (segera hadir).")
                         elif name == "exit":
                             if time.time() < self.exit_armed:
                                 self.open = False
@@ -240,6 +245,8 @@ class GameMenu:
                 r = self.buttons[name]
                 if name == "exit" and time.time() < self.exit_armed:
                     label = "Yakin keluar?"
+                elif name == "settings":
+                    label = self.quality_label()
                 ui.draw_mc_button(screen, r, label, k, hover=r.collidepoint(mouse))
 
         text, until = self.toast

@@ -235,7 +235,7 @@ class QuestUI:
         W, H = screen.get_size()
         u, k, ks, px = _metrics(W, H)
         qs = flow.quests
-        x, y = int(12 * u), int((134 if touch else 82) * u)
+        x, y = int(12 * u), int((176 if touch else 82) * u)
         if not self.bar_open:
             if touch:
                 return None                           # di HP tombol Q yang membukanya

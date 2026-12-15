@@ -235,3 +235,76 @@ def prompt_text(title, default=""):
         return None if res is None or str(res) in ("null", "undefined", "None") else str(res)
     except Exception:
         return None
+
+
+# ----------------------------------------------------------------------
+# Ukuran layar game di HP + pengaturan grafis
+# ----------------------------------------------------------------------
+QUALITY_HEIGHT = {"normal": 480, "low": 400}      # tinggi layar logis di perangkat sentuh
+_fit = {"t": 0.0, "tries": 0, "touch": None}
+
+
+def pref_get(key, default=None):
+    """Baca pengaturan tersimpan di browser (localStorage). Di desktop selalu default."""
+    if not IS_WEB:
+        return default
+    try:
+        v = _window.localStorage.getItem("cabhik_" + key)
+        return default if v is None or str(v) in ("null", "undefined") else str(v)
+    except Exception:
+        return default
+
+
+def pref_set(key, value):
+    if not IS_WEB:
+        return
+    try:
+        _window.localStorage.setItem("cabhik_" + key, str(value))
+    except Exception:
+        pass
+
+
+def target_height(ctx):
+    return QUALITY_HEIGHT.get(ctx.get("quality", "normal"), 480)
+
+
+def fit_screen(screen, ctx):
+    """Di HP/tablet: samakan rasio layar game dengan rasio jendela browser dan pakai resolusi kecil
+    (480 / 400 px tinggi). Browser lalu memperbesar kanvas secara seragam -> tidak melar/terpotong dan
+    jauh lebih ringan di HP spek menengah. Di desktop tidak melakukan apa pun."""
+    if not IS_WEB:
+        return screen
+    import time as _t
+    now = _t.time()
+    if now - _fit["t"] < 0.4:
+        return screen
+    _fit["t"] = now
+    if _fit["touch"] is None:
+        _fit["touch"] = is_touch_device()
+    if not _fit["touch"] or _fit["tries"] > 40:
+        return screen
+    try:
+        iw, ih = float(_window.innerWidth), float(_window.innerHeight)
+    except Exception:
+        return screen
+    if iw <= 0 or ih <= 0:
+        return screen
+    h = target_height(ctx)
+    w = int(max(h * 4 / 3.0, min(h * 2.3, h * iw / ih)))
+    w -= w % 2
+    if screen.get_size() == (w, h):
+        return screen
+    _fit["tries"] += 1
+    try:
+        screen = pygame.display.set_mode((w, h), pygame.RESIZABLE)
+    except Exception as e:
+        log("fit_screen gagal:", e)
+        _fit["tries"] = 99
+    ctx["WIDTH"], ctx["HEIGHT"] = screen.get_size()
+    return screen
+
+
+def reset_fit():
+    """Dipanggil saat orientasi/kualitas berubah: izinkan penyesuaian ulang."""
+    _fit["tries"] = 0
+    _fit["t"] = 0.0

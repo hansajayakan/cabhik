@@ -20,6 +20,7 @@ import pygame
 from core import web_bridge
 from core import menu_ui as ui
 from core import roles as R
+from core.play_ui import wrap_text as play_wrap
 from core.lobby import LobbyManager, make_code
 from core.network import NetworkManager
 from core.player import Player
@@ -48,6 +49,7 @@ class MenuScreen:
         self.rooms = []
         self.room_scroll = 0
         self.lobby_scroll = 0
+        self._touch_down, self._touch_drag = None, False
         self.room_rows = []           # [(Rect, room)]
         self.list_rect = pygame.Rect(0, 0, 0, 0)
 
@@ -91,7 +93,7 @@ class MenuScreen:
     def _back(self):
         if self.dialog == "create":
             self.dialog = "rooms"
-        elif self.dialog == "rooms":
+        elif self.dialog in ("rooms", "settings"):
             self.dialog = None
         elif self.dialog == "roles":
             self.dialog = "lobby"
@@ -232,7 +234,17 @@ class MenuScreen:
             self.dialog = "rooms"
             self.room_scroll = 0
             self.lobby.refresh()          # sambung ulang supaya daftar room selalu segar
-        elif name in ("shop", "social", "settings"):
+        elif name == "settings":
+            self.dialog = "settings"
+        elif name == "set_quality":
+            q = "low" if self.ctx.get("quality", "normal") == "normal" else "normal"
+            self.ctx["quality"] = q
+            web_bridge.pref_set("quality", q)
+            web_bridge.reset_fit()
+            self._say("Grafis: %s" % ("Rendah (lebih ringan)" if q == "low" else "Normal"), ui.WHITE)
+        elif name == "set_close":
+            self.dialog = None
+        elif name in ("shop", "social"):
             self._say(f"{name.capitalize()} belum tersedia (segera hadir).", ui.YELLOW)
         elif name == "rooms_refresh":
             self.lobby.refresh()
@@ -274,6 +286,21 @@ class MenuScreen:
     def handle_event(self, ev):
         if ev.type == pygame.MOUSEMOTION:
             self.mouse = ev.pos
+            if self._touch_down is not None and self.dialog in ("rooms", "lobby"):
+                if abs(ev.pos[1] - self._touch_down[1]) > int(8 * self.m[0]):
+                    self._touch_drag = True
+                if self._touch_drag:                      # geser jari = gulir daftar
+                    if self.dialog == "rooms":
+                        self.room_scroll -= ev.rel[1]
+                    else:
+                        self.lobby_scroll -= ev.rel[1]
+                return
+        if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and self._touch_down is not None:
+            pos, dragged = self._touch_down, self._touch_drag
+            self._touch_down, self._touch_drag = None, False
+            if not dragged:
+                self._click(pos)
+            return
         if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
             self._back()
             return
@@ -291,6 +318,11 @@ class MenuScreen:
             return
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             self.mouse = ev.pos
+            lst = self.list_rect if self.dialog == "rooms" else getattr(self, "lobby_list_rect", None)
+            if getattr(ev, "touch", False) and self.dialog in ("rooms", "lobby") and lst is not None \
+                    and lst.collidepoint(ev.pos):
+                self._touch_down, self._touch_drag = ev.pos, False     # tunggu: tap = klik, geser = gulir
+                return
             self._click(ev.pos)
 
     def _click(self, pos):
@@ -346,7 +378,9 @@ class MenuScreen:
         self._draw_main(screen, W, H)
         if self.dialog:
             ui.draw_dim(screen, 150)
-            if self.dialog == "rooms":
+            if self.dialog == "settings":
+                self._draw_settings(screen, W, H)
+            elif self.dialog == "rooms":
                 self._draw_rooms(screen, W, H)
             elif self.dialog == "create":
                 self._draw_create(screen, W, H)
@@ -401,9 +435,12 @@ class MenuScreen:
         total = n * bw + (n - 1) * gap
         x = footer.centerx - total // 2
         y = footer.y + (footer.h - bh) // 2
+        kf = k                                   # satu skala teks untuk semua tombol: yang terpanjang menentukan
+        while kf > 1 and any(ui.text_width(lb, kf) > bw - (max(2, kf)) * 4 for _n, lb, _e, _c in specs):
+            kf -= 1
         for name, label, enabled, color in specs:
             rect = pygame.Rect(x, y, bw, bh)
-            ui.draw_mc_button(screen, rect, label, k, hover=self._hover(name) and enabled,
+            ui.draw_mc_button(screen, rect, label, kf, hover=self._hover(name) and enabled,
                               enabled=enabled, color=color)
             self._reg(name, rect, enabled)
             x += bw + gap
@@ -418,7 +455,7 @@ class MenuScreen:
         area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
         ui.draw_text(screen, "Room List", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
 
-        row_h = int(60 * u)
+        row_h = max(int(60 * u), th + ui.text_h(ks) + px * 7)       # cukup untuk dua baris teks di layar kecil
         sbw = px * 3
         inner = area.inflate(-px * 2, -px * 2)
         content_h = len(self.rooms) * row_h
@@ -466,6 +503,26 @@ class MenuScreen:
             ("rooms_create", "Create Room", True, None),
             ("rooms_refresh", "Refresh", True, None),
             ("rooms_exit", "Exit", True, None)])
+
+    # ---- dialog: pengaturan
+    def _draw_settings(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 460, 340)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Settings", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+        pad = int(20 * u)
+        low = self.ctx.get("quality", "normal") == "low"
+        ui.draw_text(screen, "Kualitas grafis", k, ui.GRAY, (area.x + pad, area.y + pad))
+        btn = pygame.Rect(area.x + pad, area.y + pad + th + int(10 * u), area.w - pad * 2, int(42 * u))
+        ui.draw_mc_button(screen, btn, "Rendah (ringan)" if low else "Normal", k, hover=self._hover("set_quality"))
+        self._reg("set_quality", btn)
+        note = "Pilih Rendah bila game terasa lag di HP. Berlaku langsung."
+        for i, ln in enumerate(play_wrap(note, ks, area.w - pad * 2)):
+            ui.draw_text(screen, ln, ks, ui.GRAY, (area.x + pad, btn.bottom + int(12 * u) + i * (ui.text_h(ks) + int(3 * u))))
+        self._footer_buttons(screen, footer, [("set_close", "Tutup", True, None)])
 
     # ---- dialog: buat room
     def _draw_create(self, screen, W, H):
@@ -530,6 +587,7 @@ class MenuScreen:
         content_h = len(self.members) * row_h
         max_scroll = max(0, content_h - inner.h)
         self.lobby_scroll = max(0, min(self.lobby_scroll, max_scroll))
+        self.lobby_list_rect = inner
         row_w = inner.w - (sbw + px if max_scroll else 0)
         if not self.connected or not self.members:
             ui.draw_text(screen, "Menghubungkan...", k, ui.GRAY, inner.center, "center")
@@ -729,6 +787,7 @@ async def run_menu(screen, ctx):
     while True:
         clock.tick(60)
         screen = pygame.display.get_surface() or screen
+        screen = web_bridge.fit_screen(screen, ctx)
         ctx["WIDTH"], ctx["HEIGHT"] = screen.get_size()
 
         for event in pygame.event.get():

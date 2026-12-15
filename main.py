@@ -74,6 +74,7 @@ async def main():
         "my_house": None,
         "camera": None,
         "obstacles": [],
+        "quality": web_bridge.pref_get("quality", "normal"),     # "normal" | "low" (Settings)
     }
 
     # Router perpindahan layar

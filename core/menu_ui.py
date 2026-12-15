@@ -91,6 +91,16 @@ def draw_text(surf, text, scale, color, pos, anchor="topleft", shadow=True):
 
 
 # ---------------------------------------------------------------- tombol
+def fit_label(label, scale, color, shadow, max_w):
+    """Surface teks yang pasti muat di lebar `max_w`: skala diturunkan, lalu dipotong dengan '...'."""
+    sc = scale
+    while sc > 1 and text_width(label, sc) > max_w:
+        sc -= 1
+    if text_width(label, sc) > max_w:
+        label = clip_text(label, sc, max_w)
+    return text_surf(label, sc, color, shadow)
+
+
 def draw_wood_button(surf, rect, label, scale, hover=False, enabled=True):
     """Tombol papan kayu (menu utama)."""
     r = pygame.Rect(rect)
@@ -114,7 +124,7 @@ def draw_wood_button(surf, rect, label, scale, hover=False, enabled=True):
         pygame.draw.rect(surf, OUTLINE, (nx, inner.centery - px // 2, px, px))
 
     color = GOLD if enabled else (170, 150, 120)
-    t = text_surf(label, scale, color, GOLD_SH)
+    t = fit_label(label, scale, color, GOLD_SH, r.w - px * 8)
     surf.blit(t, t.get_rect(center=r.center))
 
 
@@ -140,7 +150,7 @@ def draw_mc_button(surf, rect, label, scale, hover=False, enabled=True, color=No
     pygame.draw.rect(surf, hi, (inner.x, inner.y, px, inner.h))
     pygame.draw.rect(surf, lo, (inner.x, inner.bottom - px, inner.w, px))
     pygame.draw.rect(surf, lo, (inner.right - px, inner.y, px, inner.h))
-    t = text_surf(label, scale, txt, SHADOW if enabled else None)
+    t = fit_label(label, scale, txt, SHADOW if enabled else None, r.w - px * 4)
     surf.blit(t, t.get_rect(center=r.center))
 
 
