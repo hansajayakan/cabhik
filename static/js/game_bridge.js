@@ -447,3 +447,61 @@ window.cabhikStartGame = function (rolesJson, namesJson) {
 window.cabhikLeaveLobby = function () {
     leaveRoomChannel();
 };
+
+// ======================================================================
+// Akun: statistik (level/XP), ganti nama, klaim XP. Hasil ditaruh di variabel global
+// (string JSON) yang dibaca Python lewat js_get; status "pending" selama menunggu server.
+// ======================================================================
+window.CABHIK_STATS_JSON = null;     // {"xp","level","matches","wins"}
+window.CABHIK_RENAME_JSON = null;    // {"status":"pending|ok|err","name","msg"}
+window.CABHIK_XP_JSON = null;        // {"status":"pending|ok|err","xp","level","msg"}
+
+window.cabhikLoadStats = async function (userId) {
+    window.CABHIK_STATS_JSON = null;
+    try {
+        const { data, error } = await sb.from('player_stats').select('xp, level, total_matches, total_wins').eq('id', userId).maybeSingle();
+        if (error) throw error;
+        const d = data || {};
+        window.CABHIK_STATS_JSON = JSON.stringify({ xp: d.xp || 0, level: d.level || 1, matches: d.total_matches || 0, wins: d.total_wins || 0 });
+    } catch (e) {
+        console.warn('[CABHIK] statistik gagal dimuat:', e && e.message);
+        window.CABHIK_STATS_JSON = JSON.stringify({ xp: 0, level: 1, matches: 0, wins: 0, err: true });
+    }
+};
+
+window.cabhikRename = async function (userId, newName) {
+    window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'pending' });
+    const fail = (msg) => { window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'err', msg: msg }); };
+    try {
+        const name = String(newName || '').trim();
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return fail('Nama 3-16 karakter: huruf, angka, atau _');
+        const { data: taken } = await sb.from('profiles').select('id').ilike('username', name).neq('id', userId);
+        if (taken && taken.length) return fail('Nama sudah dipakai orang lain');
+        const { error } = await sb.from('profiles').update({ username: name }).eq('id', userId);
+        if (error) return fail(/duplicate|unique/i.test(error.message || '') ? 'Nama sudah dipakai orang lain' : ('Gagal: ' + error.message));
+        try { await sb.auth.updateUser({ data: { username: name } }); } catch (e) { }
+        window.CABHIK_SESSION_JSON = JSON.stringify({ id: userId, username: name });
+        window.CABHIK_RENAME_JSON = JSON.stringify({ status: 'ok', name: name });
+    } catch (e) {
+        fail('Gagal: ' + (e && e.message));
+    }
+};
+
+window.cabhikAwardXp = async function (gameId, xp, win) {
+    window.CABHIK_XP_JSON = JSON.stringify({ status: 'pending' });
+    for (let i = 0; i < 3; i++) {                     // ulangi bila jaringan putus sebentar
+        try {
+            const { data, error } = await sb.rpc('award_xp', { p_game: String(gameId), p_xp: Math.round(xp), p_win: !!win });
+            if (error) throw error;
+            window.CABHIK_XP_JSON = JSON.stringify({ status: 'ok', xp: data.xp, level: data.level, dup: !!data.dup });
+            return;
+        } catch (e) {
+            if (i === 2) {
+                console.warn('[CABHIK] klaim XP gagal:', e && e.message);
+                window.CABHIK_XP_JSON = JSON.stringify({ status: 'err', msg: (e && e.message) || 'gagal' });
+            } else {
+                await new Promise(r => setTimeout(r, 1500));
+            }
+        }
+    }
+};

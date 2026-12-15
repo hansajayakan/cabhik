@@ -102,15 +102,25 @@ async function prosesSignup() {
 
 // Logika Masuk (Login)
 async function prosesLogin() {
-    const email = document.getElementById('log-email').value;
+    let email = document.getElementById('log-email').value.trim();
     const pass = document.getElementById('log-password').value;
 
     if (!email || !pass) {
-        return tunjukkanNotif('Email dan Sandi tidak boleh kosong!', 'error');
+        return tunjukkanNotif('Nama/Email dan Sandi tidak boleh kosong!', 'error');
     }
 
     cabhikGoLandscape();                      // harus di dalam sentuhan pengguna, sebelum await apa pun
     tunjukkanNotif('Mengetuk gerbang desa...', 'sukses');
+
+    if (email && !email.includes('@')) {            // login dengan nama: cari emailnya di server
+        const { data: mail, error: mailErr } = await sb.rpc('email_for_login', { p_name: email });
+        if (mailErr) {
+            console.error('[CABHIK] email_for_login gagal:', mailErr.message);
+            return tunjukkanNotif('Login dengan nama belum aktif. Gunakan email Anda.', 'error');
+        }
+        if (!mail) return tunjukkanNotif('Akses ditolak! Nama / Email atau Sandi salah.', 'error');
+        email = mail;
+    }
 
     const { data, error } = await sb.auth.signInWithPassword({ email: email, password: pass });
 

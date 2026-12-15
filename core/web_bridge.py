@@ -226,6 +226,44 @@ def is_touch_device():
         return False
 
 
+# ----------------------------------------------------------------------
+# Akun: statistik / ganti nama / klaim XP (fungsi JS ada di static/js/game_bridge.js)
+# ----------------------------------------------------------------------
+def _js_json(name):
+    raw = js_get(name)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
+
+
+def load_stats(user_id):
+    js_call("cabhikLoadStats", str(user_id))
+
+
+def stats_result():
+    """{"xp","level","matches","wins"} bila sudah dimuat, selain itu None."""
+    return _js_json("CABHIK_STATS_JSON")
+
+
+def rename_user(user_id, name):
+    js_call("cabhikRename", str(user_id), str(name))
+
+
+def rename_result():
+    return _js_json("CABHIK_RENAME_JSON")
+
+
+def award_xp(game_id, xp, win):
+    js_call("cabhikAwardXp", str(game_id), int(xp), bool(win))
+
+
+def xp_result():
+    return _js_json("CABHIK_XP_JSON")
+
+
 def prompt_text(title, default=""):
     """Kotak input bawaan browser (memunculkan keyboard HP). Return teks, atau None bila dibatalkan / di desktop."""
     if not IS_WEB:

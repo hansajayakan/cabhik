@@ -11,6 +11,7 @@ from core import hud_extra
 from core import gameflow as gf
 from core import roles as R
 from core import quests as Q
+from core import xp as XP
 from core import quest_ui
 from core.player import jump_z, JUMP_DUR
 from core.touch_controls import TouchControls
@@ -431,6 +432,14 @@ async def run_play(screen, ctx):
                     ctx["game_ad"] = None
                     web_bridge.js_call("cabhikGameAdClear")      # game selesai: room hilang dari daftar, tidak bisa dimasuki lagi
                     over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
+                    if my_uid not in flow.quit and flow.win:           # XP akun: hanya bila game selesai dan aku tidak keluar
+                        won = flow.win["side"] == XP.team_of(flow.my_role)
+                        over_ui.xp = XP.compute(flow.my_role, won, flow.stats.get(str(my_uid)))
+                        if web_bridge.IS_WEB and flow.gid:
+                            over_ui.xp_state = "wait"
+                            web_bridge.award_xp(flow.gid, over_ui.xp[1], won)
+                        else:
+                            over_ui.xp_state = "local"
                     picker = None
                     hud.dialog.idx = len(hud.dialog.lines)        # tutup dialog agar layar akhir bersih
                 elif kind == "host_changed":
@@ -812,6 +821,15 @@ async def run_play(screen, ctx):
         hud.draw(screen)
         if picker:
             picker.draw(screen)
+        if over_ui and over_ui.xp_state == "wait":
+            res = web_bridge.xp_result()
+            if res and res.get("status") == "ok":
+                over_ui.xp_state = "ok"
+                over_ui.level = XP.level_info(res["xp"])
+                ctx["stats"], ctx["stats_loaded"] = {"xp": res["xp"], "level": res["level"]}, True
+            elif res and res.get("status") == "err":
+                over_ui.xp_state = "err"
+                ctx["stats_loaded"] = False
         if over_ui:
             over_ui.draw(screen)
 

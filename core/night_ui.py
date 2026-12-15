@@ -288,6 +288,9 @@ class GameOver:
                               flow.roles[u] == "cindaku", u in getattr(flow, "quit", ())))
         self.btn = pygame.Rect(0, 0, 0, 0)
         self.t0 = pygame.time.get_ticks()
+        self.xp = None            # (rincian [(label, xp)], total) bila pemain berhak XP
+        self.xp_state = ""        # "" | "wait" | "ok" | "err" | "local"
+        self.level = None         # (level, xp di level, xp butuh) setelah klaim berhasil
 
     def handle_event(self, ev, size):
         """True bila pemain memilih kembali ke lobby (Enter baru berlaku setelah 2 detik,
@@ -316,12 +319,46 @@ class GameOver:
         screen.blit(t, t.get_rect(midtop=(W // 2, int(H * 0.08))))
         y = int(H * 0.08) + t.get_height() + int(18 * u)
         rh = ui.text_h(ks) + int(8 * u)
+        cx = W // 2
+        if self.xp and W >= 700:
+            cx = int(W * 0.30)
+            self._draw_xp(screen, int(W * 0.62), y, int(W * 0.34), u, ks)
         for name, role, alive, is_c, quit_ in self.rows:
             if y + rh > self.btn.top - 6:
                 break
             line = "%s  -  %s%s" % (name, role, "" if alive else ("  (keluar)" if quit_ else "  (tewas)"))
             s = ui.text_surf(line, ks, (230, 110, 110) if is_c else (ui.WHITE if alive else ui.GRAY), ui.SHADOW)
-            screen.blit(s, s.get_rect(midtop=(W // 2, y)))
+            screen.blit(s, s.get_rect(midtop=(cx, y)))
             y += rh
         ui.draw_mc_button(screen, self.btn, "Kembali ke Lobby", ks,
                           hover=self.btn.collidepoint(pygame.mouse.get_pos()))
+
+    def _draw_xp(self, screen, x, y, w, u, ks):
+        rows, total = self.xp
+        lh = ui.text_h(ks) + int(6 * u)
+        h = (len(rows) + 4) * lh + int(16 * u)
+        r = pygame.Rect(x, y, w, h)
+        bg = pygame.Surface(r.size, pygame.SRCALPHA)
+        bg.fill((0, 0, 0, 170))
+        screen.blit(bg, r.topleft)
+        pygame.draw.rect(screen, (150, 120, 60), r, 2)
+        yy = r.y + int(8 * u)
+        screen.blit(ui.text_surf("XP DIDAPAT", ks, ui.GOLD, ui.SHADOW), (r.x + int(10 * u), yy))
+        yy += lh
+        for label, val in rows:
+            screen.blit(ui.text_surf(label, ks, ui.WHITE, ui.SHADOW), (r.x + int(10 * u), yy))
+            v = ui.text_surf("+%d" % val, ks, ui.GREEN, ui.SHADOW)
+            screen.blit(v, (r.right - int(10 * u) - v.get_width(), yy))
+            yy += lh
+        t = ui.text_surf("Total", ks, ui.GOLD, ui.SHADOW)
+        screen.blit(t, (r.x + int(10 * u), yy))
+        v = ui.text_surf("+%d XP" % total, ks, ui.GOLD, ui.SHADOW)
+        screen.blit(v, (r.right - int(10 * u) - v.get_width(), yy))
+        yy += lh
+        note = {"wait": "Menyimpan ke akun...", "err": "Gagal menyimpan XP (cek koneksi)",
+                "local": "Mode lokal: XP tidak disimpan"}.get(self.xp_state, "")
+        if self.xp_state == "ok" and self.level:
+            note = "Level %d  (%d/%d XP)" % self.level
+        if note:
+            col = ui.GREEN if self.xp_state == "ok" else (ui.RED if self.xp_state == "err" else ui.GRAY)
+            screen.blit(ui.text_surf(ui.clip_text(note, ks, w - int(20 * u)), ks, col, ui.SHADOW), (r.x + int(10 * u), yy))

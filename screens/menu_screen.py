@@ -12,6 +12,7 @@ multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
 saat jendela browser di-resize.
 """
 import asyncio
+import re
 import random
 import time
 
@@ -20,6 +21,7 @@ import pygame
 from core import web_bridge
 from core import menu_ui as ui
 from core import roles as R
+from core import xp as XP
 from core.play_ui import wrap_text as play_wrap
 from core.lobby import LobbyManager, make_code
 from core.network import NetworkManager
@@ -68,6 +70,11 @@ class MenuScreen:
         self.start_names = {}         # {user_id: username} semua pemain, dikirim host saat Start
         self.rejoin = False           # True = masuk kembali ke game yang sudah berjalan
         self.toast = ("", ui.WHITE, 0.0)
+        self.stats = ctx.get("stats") or {"xp": 0, "level": 1}      # level/XP akun (dimuat dari server)
+        self._stats_wait = False
+        self._rename_wait = False
+        if not ctx.get("stats_loaded"):
+            self._load_stats()
         self.m = (1.0, 2, 1, 3)       # (u, k, ks, px)
 
     # ------------------------------------------------------------ util
@@ -88,6 +95,56 @@ class MenuScreen:
     def _hover(self, name):
         item = self.buttons.get(name)
         return bool(item and item[0].collidepoint(self.mouse))
+
+    # ------------------------------------------------------------ akun: level & ganti nama
+    def _load_stats(self):
+        if web_bridge.IS_WEB:
+            self._stats_wait = True
+            web_bridge.load_stats(self.user_id)
+
+    def _rename(self):
+        if self._rename_wait:
+            return
+        if not web_bridge.IS_WEB:
+            self._say("Ganti nama hanya tersedia di versi web.", ui.YELLOW)
+            return
+        new = web_bridge.prompt_text("Nama baru (3-16 karakter: huruf, angka, _)", self.username)
+        if new is None:
+            return
+        new = new.strip()
+        if new == self.username:
+            return
+        if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", new):
+            self._say("Nama harus 3-16 karakter: huruf, angka, atau _", ui.RED, 3.5)
+            return
+        self._rename_wait = True
+        self._say("Mengganti nama...", ui.WHITE, 6.0)
+        web_bridge.rename_user(self.user_id, new)
+
+    def _poll_account(self):
+        if self._stats_wait:
+            st = web_bridge.stats_result()
+            if st is not None:
+                self._stats_wait = False
+                if not st.get("err"):
+                    self.stats = st
+                    self.ctx["stats"], self.ctx["stats_loaded"] = st, True
+        if self._rename_wait:
+            res = web_bridge.rename_result()
+            if res and res.get("status") == "ok":
+                self._rename_wait = False
+                self.username = res["name"]
+                self.ctx["username"] = res["name"]
+                try:                                   # presence lobi memakai nama baru
+                    self.lobby.unwatch()
+                    self.lobby.username = res["name"]
+                    self.lobby.watch()
+                except Exception:
+                    pass
+                self._say("Nama diganti menjadi %s" % res["name"], ui.GREEN, 3.0)
+            elif res and res.get("status") == "err":
+                self._rename_wait = False
+                self._say(res.get("msg", "Gagal mengganti nama"), ui.RED, 4.0)
 
     # ------------------------------------------------------------ aksi
     def _back(self):
@@ -236,6 +293,8 @@ class MenuScreen:
             self.lobby.refresh()          # sambung ulang supaya daftar room selalu segar
         elif name == "settings":
             self.dialog = "settings"
+        elif name == "rename":
+            self._rename()
         elif name == "set_quality":
             q = "low" if self.ctx.get("quality", "normal") == "normal" else "normal"
             self.ctx["quality"] = q
@@ -339,6 +398,7 @@ class MenuScreen:
 
     # ------------------------------------------------------------ update
     def update(self):
+        self._poll_account()
         if self.dialog == "roles" and not self.dialog_is_host():
             self.dialog = "lobby"
         msg = self.ctx.pop("menu_toast", None)
@@ -415,8 +475,37 @@ class MenuScreen:
                 self._reg(name, rect)
             y += bh + gap
 
-        ui.draw_text(screen, f"Pemain: {self.username}", ks, ui.WHITE,
-                     (int(12 * u), int(10 * u)))
+        self._draw_account(screen, modal)
+
+    def _draw_account(self, screen, modal):
+        """Kiri atas: nama + ikon pensil (ganti nama) + level dan bar XP."""
+        u, k, ks, px = self.m
+        x, y = int(12 * u), int(10 * u)
+        name = ui.text_surf("Pemain: %s" % self.username, ks, ui.WHITE, ui.SHADOW)
+        screen.blit(name, (x, y))
+        s = max(int(ui.text_h(ks) * 1.5), int(22 * u))
+        pen = pygame.Rect(x + name.get_width() + int(8 * u), y + (name.get_height() - s) // 2, s, s)
+        hov = (not modal) and pen.collidepoint(self.mouse)
+        pygame.draw.rect(screen, (0, 0, 0), pen)
+        pygame.draw.rect(screen, (230, 190, 90) if hov else (120, 120, 120), pen, 2)
+        c, a = pen.center, s // 4                                       # pensil miring: badan, ujung, penghapus
+        col = (255, 220, 120) if hov else (235, 200, 70)
+        w = max(3, s // 6)
+        pygame.draw.line(screen, col, (c[0] - a + 2, c[1] + a - 2), (c[0] + a, c[1] - a), w)
+        pygame.draw.polygon(screen, (240, 225, 200), [(c[0] - a - 3, c[1] + a + 3), (c[0] - a - 1, c[1] + a - 4), (c[0] - a + 4, c[1] + a + 1)])
+        pygame.draw.line(screen, (230, 120, 130), (c[0] + a - 1, c[1] - a + 1), (c[0] + a + 2, c[1] - a - 2), w)
+        if not modal:
+            self._reg("rename", pen)
+        lvl, into, need = XP.level_info(self.stats.get("xp", 0))
+        lv = ui.text_surf("Lv %d" % lvl, ks, ui.GOLD, ui.SHADOW)
+        y2 = y + name.get_height() + int(6 * u)
+        screen.blit(lv, (x, y2))
+        bar = pygame.Rect(x + lv.get_width() + int(8 * u), y2 + lv.get_height() // 4, int(110 * u), max(6, lv.get_height() // 2))
+        pygame.draw.rect(screen, (0, 0, 0), bar.inflate(4, 4))
+        pygame.draw.rect(screen, (60, 45, 30), bar)
+        pygame.draw.rect(screen, (110, 200, 110), (bar.x, bar.y, int(bar.w * into / float(need)), bar.h))
+        xs = ui.text_surf("%d/%d XP" % (into, need), ks, ui.WHITE, ui.SHADOW)
+        screen.blit(xs, (bar.right + int(8 * u), y2 + (lv.get_height() - xs.get_height()) // 2))
 
     def _dialog_rect(self, W, H, want_w, want_h):
         u = self.m[0]
@@ -809,7 +898,7 @@ async def run_menu(screen, ctx):
                 pygame.key.set_repeat()
             except Exception:
                 pass
-            await _begin_game(menu, ctx, lobby, username, user_id)
+            await _begin_game(menu, ctx, lobby, ctx.get("username", username), user_id)
             return
 
         await asyncio.sleep(0)

@@ -76,6 +76,8 @@ class GameFlow:
         self.uses = {}                  # uid -> hasil pemakaian kemampuan malam ini
         self.voted = set()              # uid yang sudah memberi suara pada voting ini
         self.vres = None                # hasil voting terakhir
+        self.stats = {}                 # uid -> {"items","ignite","side","sab","kill"} (dicatat host, untuk XP akhir game)
+        self.gid = ""                   # id unik game ini (klaim XP satu kali per game)
         self.win = None                 # {"side": "warga"|"cindaku", "cycle": n} bila game selesai
         self.epoch = 0                  # naik tiap pergantian host
         self.quit = set()               # pemain yang menekan Exit: dianggap keluar permanen (tewas, tak bisa masuk lagi)
@@ -96,7 +98,7 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0, "fire": 0}
+                "dirty": True, "last_sync": 0.0, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -258,6 +260,7 @@ class GameFlow:
             return
         h = self._h
         if h["phase"] == "wait":
+            h["gid"] = "%s-%d" % (self.host, int(time.time()))
             h["phase"], h["cycle"] = "day", 1
             h["deadline"] = self.clock() + DAY_SECONDS
             h["dirty"] = True
@@ -496,8 +499,12 @@ class GameFlow:
                     return                                           # kiriman ulang aksi yang sudah diproses
                 seen.add(eid)
             ok_role = (role == "cindaku") == (ev.get("what") == "sabotage")
-            if h["phase"] == "night" and ok_role and self.quests.host_action(uid, ev, now):
-                h["dirty"] = True
+            if h["phase"] == "night" and ok_role:
+                sd = self.quests.side.get(uid)
+                was_side = bool(sd and sd["done"])
+                if self.quests.host_action(uid, ev, now):
+                    self._count_quest(uid, ev, was_side)
+                    h["dirty"] = True
             return
         if ev["e"] == "vote":
             if h["phase"] != "vote" or uid in h["votes"]:
@@ -525,15 +532,38 @@ class GameFlow:
             else:
                 self.dead.add(target)
                 h["night_dead"].append(target)
+                if role == "cindaku":
+                    self._stat(uid, "kill")
         h["uses"][uid] = res
         h["dirty"] = True
+
+    def _stat(self, uid, key, n=1):
+        st = self._h["stats"].setdefault(str(uid), {})
+        st[key] = st.get(key, 0) + n
+
+    def _count_quest(self, uid, ev, was_side):
+        """Catat statistik XP setelah aksi quest berhasil (bahan yang sama tidak dihitung dua kali walau disabotase)."""
+        what, h = ev.get("what"), self._h
+        if what == "deliver":
+            i = int(ev.get("key"))
+            seen = h["xpseen"].setdefault(str(uid), set())
+            tag = (h["cycle"], i)
+            if tag not in seen:
+                seen.add(tag)
+                self._stat(uid, "ignite" if self.quests.items[i]["k"] == "flint" else "items")
+        elif what == "side":
+            sd = self.quests.side.get(str(uid))
+            if sd and sd["done"] and not was_side:
+                self._stat(uid, "side")
+        elif what == "sabotage":
+            self._stat(uid, "sab")
 
     def _snapshot(self, now):
         h = self._h
         snap = {"e": "sync", "from": self.me, "epoch": self.epoch, "phase": h["phase"], "cycle": h["cycle"],
                 "dead": sorted(self.dead), "pub": sorted(self.pub_dead), "quit": sorted(self.quit), "dawn": h["dawn"],
                 "uses": h["uses"], "voted": sorted(h["votes"]), "vres": h["vres"], "win": h["win"],
-                "q": self.quests.to_snap(now), "fire": h["fire"], "qc": self.quests.to_carry(),
+                "q": self.quests.to_snap(now), "fire": h["fire"], "st": h["stats"], "gid": h["gid"], "qc": self.quests.to_carry(),
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -556,7 +586,7 @@ class GameFlow:
         self._h.update(phase=self.phase, cycle=self.cycle, deadline=self._deadline, uses=dict(self.uses),
                        protect=list(hs.get("protect") or []) if not isinstance(hs.get("protect"), str) else [hs["protect"]], night_dead=list(hs.get("night_dead", [])),
                        votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True,
-                       fire=int(self.quests.fire_carry))
+                       fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid)
         self._last_rx = now
         self.effects.append(("host_changed", self.me))
 
@@ -589,6 +619,8 @@ class GameFlow:
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
         self.quit |= {str(u) for u in (snap.get("quit") or [])}
+        self.stats = snap.get("st") or {}
+        self.gid = snap.get("gid") or self.gid
         self.quests.fire_carry = int(snap.get("fire", 0))
         self.quests.from_carry(snap.get("qc"))
         self.quests.from_snap(snap.get("q"), now)
