@@ -101,7 +101,11 @@ async function prosesLogin() {
     const { data, error } = await sb.auth.signInWithPassword({ email: email, password: pass });
 
     if (error) {
-        return tunjukkanNotif('Akses ditolak! Email atau Sandi salah.', 'error');
+        console.error('[CABHIK] login gagal:', error.status, error.code, error.message);
+        const m = (error.message || '').toLowerCase();
+        if (m.includes('invalid login')) return tunjukkanNotif('Akses ditolak! Email atau Sandi salah.', 'error');
+        if (m.includes('not confirmed')) return tunjukkanNotif('Email belum dikonfirmasi. Cek kotak masuk email Anda.', 'error');
+        return tunjukkanNotif('Gagal masuk: ' + error.message, 'error');   // mis. kunci API salah / jaringan / CORS
     }
 
     const { data: profile, error: profileError } = await sb
