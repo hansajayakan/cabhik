@@ -10,7 +10,7 @@ import wave
 
 import numpy as np
 
-SR = 22050
+SR = 44100
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "audio")
 rng = np.random.default_rng(7)
@@ -40,12 +40,12 @@ def osc(f, d, kind="sine"):
         ph = 2 * np.pi * np.cumsum(f) / SR
     if kind == "sine":
         return np.sin(ph)
-    if kind == "square":
-        return np.sign(np.sin(ph)) * 0.6
+    if kind == "square":       # dilunakkan (low-pass) agar tidak ada aliasing "kresek"
+        return lp(np.sign(np.sin(ph)) * 0.6, 12)
     if kind == "tri":
         return 2 / np.pi * np.arcsin(np.sin(ph))
     if kind == "saw":
-        return 2 * ((ph / (2 * np.pi)) % 1) - 1
+        return lp(2 * ((ph / (2 * np.pi)) % 1) - 1, 12)
     return np.sin(ph)
 
 
@@ -274,8 +274,19 @@ def music_night():
 MUSIC = {"day": music_day, "night": music_night}
 
 
-def write_ogg(name, x, peak=0.85):
-    x = np.clip(norm(x, peak), -1, 1)
+def finish(x, peak, loop=False):
+    """Soft-limit (tanh) lalu normalisasi ke `peak`; musik diberi fade 30 ms di tepi agar loop tidak berdetak."""
+    x = np.tanh(1.6 * x / (np.max(np.abs(x)) or 1)) 
+    x = x - np.mean(x)                                           # buang offset DC
+    if loop:
+        n = int(0.03 * SR)
+        x[:n] *= np.linspace(0, 1, n)
+        x[-n:] *= np.linspace(1, 0, n)
+    return norm(x, peak)
+
+
+def write_ogg(name, x, peak=0.85, loop=False):
+    x = np.clip(finish(x, peak, loop), -1, 1)
     pcm = (x * 32767).astype(np.int16)
     with tempfile.TemporaryDirectory() as d:
         wav = os.path.join(d, name + ".wav")
@@ -285,7 +296,7 @@ def write_ogg(name, x, peak=0.85):
             w.setframerate(SR)
             w.writeframes(pcm.tobytes())
         dst = os.path.join(OUT, name + ".ogg")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "2", dst], check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", dst], check=True)
     return dst
 
 
@@ -295,7 +306,7 @@ def main():
     for name, fn in SFX.items():
         total += os.path.getsize(write_ogg(name, fn(), 0.8))
     for name, fn in MUSIC.items():
-        total += os.path.getsize(write_ogg("music_" + name, fn(), 0.6))
+        total += os.path.getsize(write_ogg("music_" + name, fn(), 0.55, loop=True))
     print("selesai: %d file di %s (%.0f KB)" % (len(SFX) + len(MUSIC), OUT, total / 1024))
 
 

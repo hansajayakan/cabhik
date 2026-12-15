@@ -45,7 +45,7 @@ class Audio:
             pass
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init()
+                pygame.mixer.init(44100, -16, 2, 2048)       # buffer besar: mencegah suara putus-putus (kresek) di HP/browser
             self.ok = bool(pygame.mixer.get_init())
         except Exception as e:
             web_bridge.log("audio: mixer tidak tersedia:", e)
