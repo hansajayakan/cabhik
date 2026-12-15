@@ -87,17 +87,19 @@ _OUT = (255 - DARK_ALPHA,) * 3
 
 
 def _mask(radius):
-    """Kotak (2R x 2R) berisi gradasi: tengah transparan, tepi gelap penuh."""
+    """Kotak (2R x 2R) pengali (multiply): tengah terang (255), tepi = _OUT. Dipakai dengan BLEND_MULT yang sama
+    dengan area luar, supaya tidak ada tepi kotak yang terlihat (pembulatan alpha-blend berbeda dari multiply)."""
     m = _mask_cache.get(radius)
     if m is None:
         size = radius * 2
-        m = pygame.Surface((size, size), pygame.SRCALPHA)
-        m.fill((0, 0, 0, DARK_ALPHA))
-        inner = int(radius * 0.45)
+        m = pygame.Surface((size, size))
+        m.fill(_OUT)
+        inner = int(radius * 0.35)
         for d in range(radius, inner - 1, -1):          # lingkaran konsentris dari luar ke dalam
             f = (d - inner) / max(1, radius - inner)
-            a = int(DARK_ALPHA * f * f * (3 - 2 * f))
-            pygame.draw.circle(m, (0, 0, 0, a), (radius, radius), d)
+            f = f * f * f * (f * (f * 6 - 15) + 10)       # smootherstep: tepi sangat halus
+            v = 255 - int(round(DARK_ALPHA * f))
+            pygame.draw.circle(m, (v, v, v), (radius, radius), d)
         _mask_cache.clear()
         _mask_cache[radius] = m
     return m
@@ -113,7 +115,7 @@ def draw_vision(canvas, cx, cy, radius):
         rect = rect.clip(canvas.get_rect())
         if rect.w > 0 and rect.h > 0:
             canvas.fill(_OUT, rect, special_flags=pygame.BLEND_MULT)
-    canvas.blit(m, r)
+    canvas.blit(m, r, special_flags=pygame.BLEND_MULT)
 
 
 # ----------------------------------------------------------------------
