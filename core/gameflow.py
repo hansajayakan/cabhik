@@ -20,6 +20,7 @@ Semua pengaturan waktu ada di bagian PENGATURAN di bawah.
 import time
 
 from . import quests as Q
+from . import roles as _roles
 
 # ======================================================================
 # PENGATURAN WAKTU & ATURAN  (ubah angka di sini)
@@ -33,6 +34,11 @@ RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
 HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
 MAYOR_VOTE_WEIGHT = 2     # suara Kepala Desa bernilai lebih
 FINAL_VOTE_ALIVE = 3      # sisa pemain hidup (termasuk Cindaku) saat voting terakhir
+
+# MODE DEBUG (aktif lewat roles.DEBUG_MODE = True): waktu dipercepat, tanpa akhir game.
+DEBUG_MODE = _roles.DEBUG_MODE
+if DEBUG_MODE:
+    DAY_SECONDS, VOTE_SECONDS, NIGHT_SECONDS = 5, 5, 120
 
 # Kemampuan per peran (1x per malam, boleh tidak dipakai):
 #   "pick"   = pilih nama dari daftar        "strike" = kejar & serang pemain di dekat
@@ -235,6 +241,37 @@ class GameFlow:
             h["deadline"] = self.clock() + DAY_SECONDS
             h["dirty"] = True
 
+    # ------------------------------------------------------------------
+    # DEBUG (hanya bila roles.DEBUG_MODE = True, hanya host)
+    # ------------------------------------------------------------------
+    def debug_skip(self):
+        """Lompat ke fase berikutnya sekarang juga. Return pesan untuk pemain, atau None bila tidak berlaku."""
+        if not DEBUG_MODE:
+            return None
+        if not self.is_host:
+            return "Debug: hanya host yang bisa melompati fase."
+        h = self._h
+        if h["phase"] not in ("day", "vote", "night"):
+            return "Debug: game belum berjalan."
+        h["deadline"] = self.clock() - 1
+        h["dirty"] = True
+        return "Debug: lompat ke fase berikutnya."
+
+    def debug_restart_night(self):
+        """Mulai ulang malam yang sedang berjalan (quest dibagi ulang, kemampuan malam bisa dipakai lagi)."""
+        if not DEBUG_MODE:
+            return None
+        if not self.is_host:
+            return "Debug: hanya host yang bisa mengulang malam."
+        h = self._h
+        if h["phase"] != "night":
+            return "Debug: hanya bisa saat malam."
+        h["uses"], h["protect"], h["night_dead"] = {}, [], []
+        h["deadline"] = self.clock() + NIGHT_SECONDS
+        self.quests.new_night(h["cycle"], self._quest_uids(), "%s:r%d" % (self.host, int(self.clock())))
+        h["dirty"] = True
+        return "Debug: malam diulang."
+
     def use(self, target_uid):
         """Pakai kemampuan malam pada `target_uid`. Return (berhasil_dikirim, pesan)."""
         if not self.can_use():
@@ -321,6 +358,8 @@ class GameFlow:
     # pemenang
     # ------------------------------------------------------------------
     def _check_win(self, after_vote=False):
+        if DEBUG_MODE:
+            return None                         # debug: game tidak pernah berakhir
         alive = [u for u in self.roles if u not in self.dead]
         c = sum(1 for u in alive if self.roles[u] == "cindaku")
         if c == 0:

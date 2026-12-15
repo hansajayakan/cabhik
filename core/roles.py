@@ -27,6 +27,12 @@ import random
 # Sebelum rilis, ubah jadi False -> minimal 6 pemain (sesuai desain).
 TEST_MODE = True
 
+# MODE DEBUG (khusus uji coba, WAJIB False saat rilis):
+#   * game TIDAK PERNAH berakhir (tidak ada kondisi menang/kalah), jadi 1 Cindaku + 2 warga bisa tes malam berulang
+#   * siang/voting dipercepat (lihat blok DEBUG di core/gameflow.py)
+#   * HOST: F9 = lompat ke fase berikutnya, F10 = ulang malam (quest dibagi ulang)
+DEBUG_MODE = False
+
 MIN_PLAYERS = 6            # minimal pemain saat TEST_MODE = False
 TEST_MIN_PLAYERS = 1       # minimal pemain saat TEST_MODE = True
 TWO_CINDAKU_MIN_PLAYERS = 9

@@ -310,6 +310,11 @@ async def run_play(screen, ctx):
                             hud.menu.say("Dipilih: %s." % flow.name(r[1]) if ok else why, 2.5)
                     picker = None
                 continue
+            if R.DEBUG_MODE and flow and event.type == pygame.KEYDOWN and event.key in (pygame.K_F9, pygame.K_F10):
+                msg = flow.debug_skip() if event.key == pygame.K_F9 else flow.debug_restart_night()
+                if msg:
+                    hud.menu.say(msg, 2.5)
+                continue
             if event.type == pygame.KEYDOWN and event.key == pygame.K_F8:
                 touch.enabled = not touch.enabled            # uji kontrol sentuh di PC
                 touch.reset()
@@ -775,6 +780,11 @@ async def run_play(screen, ctx):
                       ((mini_rect.top - 10) if mini_rect else screen.get_height() - 12), player.ghost)
         if dup:
             night_ui.draw_hint(screen, "Akun ini aktif di tab/perangkat lain! Tutup salah satunya.", row=2)
+        if R.DEBUG_MODE:
+            _u = play_ui._metrics(W, H)[0]
+            screen.blit(night_ui.ui.text_surf("DEBUG  F9: fase berikutnya  F10: ulang malam", 1, (255, 90, 90), (0, 0, 0)),
+                        (int(8 * _u), H - int(14 * _u)))
+
         # --- HUD quest & kontrol sentuh
         if flow and not over_ui:
             if flow.phase == "night" and not player.ghost:
