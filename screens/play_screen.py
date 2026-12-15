@@ -278,6 +278,9 @@ async def run_play(screen, ctx):
         ctx["HEIGHT"] = H
 
         for event in pygame.event.get():
+            if event.type in (pygame.FINGERUP, pygame.FINGERMOTION):
+                touch.handle_event(event, (W, H))     # jari diangkat saat transisi/dialog/menu: joystick TETAP harus dilepas
+                continue
             if event.type == pygame.QUIT:
                 ctx["state"] = "QUIT"
                 return

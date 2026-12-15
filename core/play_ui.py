@@ -332,4 +332,5 @@ class PlayHUD:
 
     def draw(self, screen):
         self._draw_badge(screen)
+        self.menu.draw(screen)          # tombol hamburger + menu game (sebelumnya tidak pernah digambar -> tombol Exit hilang)
         self.dialog.draw(screen)

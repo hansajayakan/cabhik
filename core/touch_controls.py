@@ -121,6 +121,11 @@ class TouchControls:
         return (max(r, min(W // 2, pos[0])), max(int(H * 0.3) + r, min(H - r, pos[1])))
 
     # ------------------------------------------------------------ keadaan
+    def release_all(self):
+        """Lepas joystick & semua tombol tahan (dipanggil bila input terblokir / pindah scene)."""
+        self.fingers.clear()
+        self.stick_id = self.stick_c = self.stick_p = None
+
     def axis(self, size):
         """(ax, ay) -1..1 dari joystick, atau None."""
         if self.stick_id is None or self.stick_c is None or self.stick_p is None:
