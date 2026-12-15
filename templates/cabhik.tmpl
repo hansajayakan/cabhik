@@ -294,6 +294,8 @@ function show_infobox() {
 
         /* CABHIK: HP dalam posisi portrait -> minta diputar ke landscape */
         #cabhik-rotate { display: none; }
+        /* di dalam iframe, orientasi mengikuti bentuk iframe (bukan HP) -> jangan paksa overlay putar */
+        html.in-frame #cabhik-rotate { display: none !important; }
         @media (orientation: portrait) and (pointer: coarse) {
             #cabhik-rotate {
                 display: flex; position: fixed; inset: 0; z-index: 2147483000;
@@ -482,6 +484,7 @@ function show_infobox() {
             </div>
 
             <div id="notifikasi" class="pesan-notif"></div>
+            <button type="button" onclick="cabhikFullscreen()" style="margin-top:10px;background:none;border:1px solid #8a6a3a;color:#e8c872;padding:6px 12px;cursor:pointer;font-family:inherit;">Layar penuh / buka di tab baru</button>
         </div>
     </div>
     <!-- ===== /CABHIK ===== -->

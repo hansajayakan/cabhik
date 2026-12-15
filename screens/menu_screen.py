@@ -74,6 +74,7 @@ class MenuScreen:
         self.stats = ctx.get("stats") or {"xp": 0, "level": 1}      # level/XP akun (dimuat dari server)
         self._stats_wait = False
         self._rename_wait = False
+        self._prompt_wait = False
         if not ctx.get("stats_loaded"):
             self._load_stats()
         self.m = (1.0, 2, 1, 3)       # (u, k, ks, px)
@@ -109,9 +110,11 @@ class MenuScreen:
         if not web_bridge.IS_WEB:
             self._say("Ganti nama hanya tersedia di versi web.", ui.YELLOW)
             return
-        new = web_bridge.prompt_text("Nama baru (3-16 karakter: huruf, angka, _)", self.username)
-        if new is None:
+        if self._prompt_wait:
             return
+        self._prompt_wait = web_bridge.prompt_start("Nama baru (3-16 karakter: huruf, angka, _)", self.username, 16)
+
+    def _finish_rename(self, new):
         new = new.strip()
         if new == self.username:
             return
@@ -123,6 +126,12 @@ class MenuScreen:
         web_bridge.rename_user(self.user_id, new)
 
     def _poll_account(self):
+        if self._prompt_wait:
+            r = web_bridge.prompt_poll()
+            if r:
+                self._prompt_wait = False
+                if r[0] == "ok":
+                    self._finish_rename(r[1])
         if self._stats_wait:
             st = web_bridge.stats_result()
             if st is not None:

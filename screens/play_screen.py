@@ -1,5 +1,6 @@
 import pygame
 import asyncio
+import gc
 import time
 import os
 
@@ -85,6 +86,7 @@ async def run_play(screen, ctx):
     night_t = 0.0                           # 0 = siang ... 1 = malam penuh (dihaluskan)
     last_z = 0.0
     picker = None                           # PickList (daftar nama) yang sedang terbuka
+    chat_prompt = False                     # kotak input chat HTML (HP) sedang terbuka
     picker_kind = None                      # "use" (kemampuan malam) / "vote"
     over_ui = None                          # layar akhir (pemenang) setelah game selesai
     banner = ("", 0.0)                      # (teks besar "Malam ke-2", waktu mulai)
@@ -144,6 +146,8 @@ async def run_play(screen, ctx):
         else:
             hud.menu.say("Usul percepat voting tidak tersedia sekarang.", 2.5)
     hud.menu.skip_cb = propose_skip
+    if web_bridge.IS_WEB:
+        hud.menu.full_cb = lambda: web_bridge.js_call("cabhikFullscreen")
     hud.menu.quality_label = lambda: "Grafis: %s" % ("Rendah" if ctx.get("quality") == "low" else "Normal")
     hud.begin()
     if flow and getattr(flow, "rejoin", False):          # masuk kembali di tengah game: tanpa prolog
@@ -284,14 +288,20 @@ async def run_play(screen, ctx):
 
     # Delta time
     last_time = time.time()
+    dt_s = 1.0 / 60                         # dt dihaluskan (EMA): jitter frame tidak membuat gerak/kamera patah-patah
+    gc.collect()
+    gc.freeze()                             # objek awal tidak perlu discan lagi
+    gc.set_threshold(50000, 20, 20)         # GC jarang -> tidak ada jeda mendadak di tengah gerakan
     canvas_cache = {}
     fps_t0, fps_frames = time.time(), 0
 
     running = True
     while running:
         now = time.time()
-        dt = min(now - last_time, 0.05)  # batasi agar tidak loncat saat tab blur
+        raw_dt = min(now - last_time, 0.05)  # batasi agar tidak loncat saat tab blur
         last_time = now
+        dt_s += (raw_dt - dt_s) * (0.25 if raw_dt < 0.04 else 1.0)
+        dt = dt_s
 
         clock.tick(30 if ctx.get("quality") == "low" else 60)
         screen = web_bridge.fit_screen(screen, ctx)
@@ -399,11 +409,18 @@ async def run_play(screen, ctx):
                 qui.toggle_bar()
             if touch.pressed("info") and qui.near_bonfire and flow and flow.quest_ui_on():
                 qui.info_open = True
-            if touch.pressed("chat") and flow and flow.phase in chat_phases:
-                send_chat((web_bridge.prompt_text("Pesan chat") or "").strip())
+            if touch.pressed("chat") and flow and flow.phase in chat_phases and not chat_prompt:
+                chat_prompt = web_bridge.prompt_start("Pesan chat", "", 80)
             if touch.pressed("act") and flow and flow.phase in ("vote", "night") and (flow.ability or flow.phase == "vote"):
                 picker = do_action()
                 picker_kind = ("veto" if flow.can_veto() else "vote") if flow.phase == "vote" else "use"
+
+        if chat_prompt:
+            r = web_bridge.prompt_poll()
+            if r:
+                chat_prompt = False
+                if r[0] == "ok":
+                    send_chat(r[1].strip())
 
         # Poll network (aman di desktop maupun web)
         if network:
@@ -667,7 +684,7 @@ async def run_play(screen, ctx):
         vision_r = night_ui.VISION_R_CINDAKU if player.role == "cindaku" else night_ui.VISION_R
         q_on = bool(flow and flow.phase == "night" and flow.quests.active and scene == "village")
         if player.role != "cindaku" and q_on:
-            vision_r += flow.quests.vision_bonus()                       # api unggun menyala: pandangan warga meluas
+            vision_r += flow.quests.vision_bonus(vision_r)                     # api unggun menyala: pandangan warga meluas
             if "lantern" in fxs:
                 vision_r = int(vision_r * Q.LANTERN_MULT)
         q_pct = flow.fire_pct if flow else 0                              # malam: hasil setoran; siang: sisa terbawa
@@ -777,6 +794,7 @@ async def run_play(screen, ctx):
             qui.draw_markers(canvas, (cam_x, cam_y), qp, flow.quests.my_tasks(my_uid), now)
 
         # --- Suasana malam: peta dikalikan warna biru gelap (halus naik/turun)
+        vis_tint = None
         if flow:
             left = flow.vote_left()
             if flow.is_night:
@@ -786,11 +804,14 @@ async def run_play(screen, ctx):
             else:
                 goal = 0.0
             night_t += (goal - night_t) * min(1.0, 2.5 * dt)
-            night_ui.apply_tint(canvas, night_t, scene != "village")
+            if dark_view and night_t > 0.01:
+                vis_tint = night_ui.night_tint(night_t, False)       # digabung ke pass kegelapan (hemat 1 pass layar penuh)
+            else:
+                night_ui.apply_tint(canvas, night_t, scene != "village")
 
         # --- Penglihatan malam: gelap kecuali lingkaran kecil di sekitar pemain (Cindaku lebih luas)
         if dark_view:
-            night_ui.draw_vision(canvas, player.hitbox.centerx + cam_x, player.rect.centery + cam_y, vision_r)
+            night_ui.draw_vision(canvas, player.hitbox.centerx + cam_x, player.rect.centery + cam_y, vision_r, vis_tint)
 
         # --- Api unggun menyala tetap terlihat dari jauh (di atas kegelapan) + bar persen melayang
         if bonfire_pos and scene == "village" and (q_on or q_pct > 0):

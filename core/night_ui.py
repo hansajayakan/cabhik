@@ -11,7 +11,7 @@ from .play_ui import _metrics
 NARATOR = "Pak Kades"
 
 # ---- penglihatan malam (piksel dunia = piksel kanvas logis) ----
-VISION_R = 112            # radius pandang pemain biasa
+VISION_R = 140            # radius pandang pemain biasa
 VISION_R_CINDAKU = 160    # Cindaku melihat lebih jauh (agar seimbang saat berburu)
 DARK_ALPHA = 244          # gelapnya area di luar jangkauan pandang (0-255)
 
@@ -112,16 +112,21 @@ def _mask(radius):
     return m
 
 
-def draw_vision(canvas, cx, cy, radius):
-    """Gelapkan seluruh kanvas kecuali lingkaran pandang di (cx, cy)."""
+def draw_vision(canvas, cx, cy, radius, tint=None):
+    """Gelapkan seluruh kanvas kecuali lingkaran pandang di (cx, cy). `tint` (RGB) ikut digabung di sini
+    supaya tidak perlu satu pass perkalian layar penuh terpisah."""
     W, H = canvas.get_size()
     m = _mask(radius)
     r = pygame.Rect(cx - radius, cy - radius, radius * 2, radius * 2)
+    out = _OUT
+    if tint is not None:
+        out = tuple(o * t // 255 for o, t in zip(_OUT, tint))
+        canvas.fill(tint, r.clip(canvas.get_rect()), special_flags=pygame.BLEND_MULT)
     for rect in (pygame.Rect(0, 0, W, r.top), pygame.Rect(0, r.bottom, W, H - r.bottom),
                  pygame.Rect(0, r.top, r.left, r.h), pygame.Rect(r.right, r.top, W - r.right, r.h)):
         rect = rect.clip(canvas.get_rect())
         if rect.w > 0 and rect.h > 0:
-            canvas.fill(_OUT, rect, special_flags=pygame.BLEND_MULT)
+            canvas.fill(out, rect, special_flags=pygame.BLEND_MULT)
     canvas.blit(m, r, special_flags=pygame.BLEND_MULT)
 
 

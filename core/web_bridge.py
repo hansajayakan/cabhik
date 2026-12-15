@@ -264,15 +264,24 @@ def xp_result():
     return _js_json("CABHIK_XP_JSON")
 
 
-def prompt_text(title, default=""):
-    """Kotak input bawaan browser (memunculkan keyboard HP). Return teks, atau None bila dibatalkan / di desktop."""
+def prompt_start(title, default="", max_len=60):
+    """Buka kotak input HTML buatan sendiri (aman di iframe; window.prompt() sering diblokir). Hasil: prompt_poll()."""
     if not IS_WEB:
+        return False
+    js_call("cabhikTextPrompt", str(title), str(default), int(max_len))
+    return True
+
+
+def prompt_poll():
+    """None = masih terbuka / tidak ada; ("ok", teks) atau ("cancel", "")."""
+    res = _js_json("CABHIK_PROMPT_JSON")
+    if not res or res.get("status") in (None, "pending"):
         return None
     try:
-        res = _window.prompt(title, default)
-        return None if res is None or str(res) in ("null", "undefined", "None") else str(res)
+        _window.CABHIK_PROMPT_JSON = ""        # sekali baca
     except Exception:
-        return None
+        pass
+    return res["status"], str(res.get("text", ""))
 
 
 # ----------------------------------------------------------------------
@@ -319,13 +328,18 @@ def fit_screen(screen, ctx):
     _fit["t"] = now
     if _fit["touch"] is None:
         _fit["touch"] = is_touch_device()
-    if not _fit["touch"] or _fit["tries"] > 40:
+    if not _fit["touch"]:
         return screen
     try:
         iw, ih = float(_window.innerWidth), float(_window.innerHeight)
     except Exception:
         return screen
     if iw <= 0 or ih <= 0:
+        return screen
+    if _fit.get("size") != (iw, ih):          # ukuran jendela/iframe berubah (mis. layar penuh) -> sesuaikan lagi
+        _fit["size"] = (iw, ih)
+        _fit["tries"] = 0
+    if _fit["tries"] > 40:
         return screen
     h = target_height(ctx)
     w = int(max(h * 4 / 3.0, min(h * 2.3, h * iw / ih)))

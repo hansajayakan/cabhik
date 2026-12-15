@@ -581,3 +581,68 @@ window.cabhikSfx = function (name, vol) {
         if (p && p.catch) p.catch(() => { });
     } catch (e) { }
 };
+
+// ---------------------------------------------------------------------------
+// Input teks buatan sendiri (window.prompt() diblokir di iframe tanpa allow-modals)
+// ---------------------------------------------------------------------------
+window.cabhikTextPrompt = function (title, def, maxLen) {
+    window.CABHIK_PROMPT_JSON = JSON.stringify({ status: 'pending' });
+    const old = document.getElementById('cabhik-prompt');
+    if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'cabhik-prompt';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;font-family:monospace;';
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#403028;border:4px solid #60483e;padding:16px;width:min(86vw,360px);color:#fff;box-sizing:border-box;';
+    const lbl = document.createElement('div');
+    lbl.textContent = title || '';
+    lbl.style.cssText = 'margin-bottom:10px;font-size:15px;line-height:1.3;';
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = def || '';
+    inp.maxLength = maxLen || 60;
+    inp.autocomplete = 'off';
+    inp.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:2px solid #222;background:#fff;color:#000;';
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:10px;margin-top:12px;';
+    const mk = (t) => {
+        const b = document.createElement('button');
+        b.textContent = t;
+        b.style.cssText = 'flex:1;padding:10px;font-size:15px;font-family:monospace;background:#8b8b8b;color:#fff;border:3px solid #333;cursor:pointer;';
+        return b;
+    };
+    const ok = mk('OK'), cancel = mk('Batal');
+    const done = (status) => {
+        window.CABHIK_PROMPT_JSON = JSON.stringify({ status: status, text: inp.value });
+        wrap.remove();
+        try { const c = document.querySelector('canvas'); if (c) c.focus(); } catch (e) { }
+    };
+    ok.onclick = () => done('ok');
+    cancel.onclick = () => done('cancel');
+    inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();                            // jangan bocor ke kontrol game
+        if (e.key === 'Enter') done('ok');
+        else if (e.key === 'Escape') done('cancel');
+    });
+    inp.addEventListener('keyup', (e) => e.stopPropagation());
+    row.append(ok, cancel);
+    box.append(lbl, inp, row);
+    wrap.append(box);
+    document.body.appendChild(wrap);
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) { } }, 50);
+};
+
+// Layar penuh; di dalam iframe (situs lain tanpa allowfullscreen) -> buka game di tab baru.
+window.cabhikFullscreen = function () {
+    const inFrame = (window.self !== window.top);
+    const el = document.documentElement;
+    const fallback = () => { if (inFrame) { try { window.open(location.href, '_blank'); } catch (e) { } } };
+    try {
+        if (document.fullscreenElement) { document.exitFullscreen(); return; }
+        if (!el.requestFullscreen) return fallback();
+        Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' })).catch(fallback);
+    } catch (e) { fallback(); }
+};
+(function () {
+    if (window.self !== window.top) document.documentElement.classList.add('in-frame');
+})();

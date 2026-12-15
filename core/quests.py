@@ -350,10 +350,10 @@ class QuestState:
     def has_fx(self, uid, name):
         return name in self.fx.get(str(uid), ())
 
-    def vision_bonus(self, pct=None):
-        """Tambahan jari-jari pandang (px) untuk semua warga, mengikuti persen api unggun."""
+    def vision_bonus(self, base, pct=None):
+        """Tambahan jari-jari pandang (px): tiap 1% api unggun = +1% dari radius dasar."""
         pct = self.percent() if pct is None else pct
-        return int(VISION_FIRE_BONUS * max(0, min(100, pct)) / 100.0)
+        return int(base * max(0, min(100, pct)) / 100.0)
 
     def my_items(self, uid):
         return [i for i, it in enumerate(self.items) if it["who"] == str(uid)]
