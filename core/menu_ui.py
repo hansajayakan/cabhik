@@ -1,5 +1,5 @@
 """
-Komponen UI bergaya pixel-art untuk menu CAHIK.
+Komponen UI bergaya pixel-art untuk menu CABHIK.
 
 Semua digambar lewat kode (tanpa file gambar/font tambahan), jadi aman untuk
 pygbag dan tidak menambah ukuran build.

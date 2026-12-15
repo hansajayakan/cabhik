@@ -10,6 +10,10 @@ from core import night_ui
 from core import hud_extra
 from core import gameflow as gf
 from core import roles as R
+from core import quests as Q
+from core import quest_ui
+from core.player import jump_z, JUMP_DUR
+from core.touch_controls import TouchControls
 
 
 async def _leave_game(ctx, network, player):
@@ -41,7 +45,7 @@ async def _leave_game(ctx, network, player):
         except Exception as e:
             web_bridge.log("disconnect gagal:", e)
     try:
-        web_bridge.js_call("cahikGameAdClear")      # berhenti mengiklankan room yang sedang bermain
+        web_bridge.js_call("cabhikGameAdClear")      # berhenti mengiklankan room yang sedang bermain
     except Exception:
         pass
     ctx["network"] = None
@@ -126,6 +130,13 @@ async def run_play(screen, ctx):
         except Exception as e:
             web_bridge.log("minimap gagal:", e)
     chat = hud_extra.ChatBox()
+    qui = quest_ui.QuestUI(base_dir)
+    qpoints = Q.load_points(base_dir, getattr(ctx["game_map"], "quest_objects", None))
+    touch = ctx.get("touch")
+    if touch is None:
+        touch = ctx["touch"] = TouchControls(web_bridge.is_touch_device())
+    touch.reset()
+    shadow_cache = {}
     chat_phases = ("day", "vote")                        # chat hanya aktif di sesi ini
     my_door_pt = None
     if my_house and ctx["game_map"].doors.get(my_house):
@@ -147,7 +158,7 @@ async def run_play(screen, ctx):
         ad["count"] = max(1, sum(1 for u in flow.roles if u not in flow.quit))
         try:
             import json as _json
-            web_bridge.js_call("cahikGameAdvertise", _json.dumps(ad), ctx.get("username", ""), my_uid or "")
+            web_bridge.js_call("cabhikGameAdvertise", _json.dumps(ad), ctx.get("username", ""), my_uid or "")
         except Exception:
             pass
 
@@ -220,6 +231,24 @@ async def run_play(screen, ctx):
             flow.use(t)
         return None
 
+    def send_chat(text):
+        if text and flow and flow.phase in chat_phases and chat.can_send():
+            chat.last_sent = time.time()
+            chat.add(my_name, text, player.ghost)
+            if network:
+                network.send_event({"e": "chat", "uid": my_uid, "name": my_name,
+                                    "text": text[:hud_extra.CHAT_MAX_LEN], "ghost": player.ghost})
+
+    def draw_shadow(canvas, cx, bottom_y, z):
+        """Bayangan di tanah saat melompat (mengecil makin tinggi)."""
+        w = max(8, 26 - int(z))
+        spr = shadow_cache.get(w)
+        if spr is None:
+            spr = pygame.Surface((w, max(3, w // 3)), pygame.SRCALPHA)
+            pygame.draw.ellipse(spr, (0, 0, 0, 90), spr.get_rect())
+            shadow_cache[w] = spr
+        canvas.blit(spr, (cx - w // 2, bottom_y - spr.get_height() // 2))
+
     # Delta time
     last_time = time.time()
     canvas_cache = {}
@@ -250,12 +279,7 @@ async def run_play(screen, ctx):
 
             if chat.open:                       # sedang mengetik chat: tombol lain diabaikan
                 text = chat.handle_event(event)
-                if text and flow and flow.phase in chat_phases and chat.can_send():
-                    chat.last_sent = now
-                    chat.add(my_name, text, player.ghost)
-                    if network:
-                        network.send_event({"e": "chat", "uid": my_uid, "name": my_name,
-                                            "text": text[:hud_extra.CHAT_MAX_LEN], "ghost": player.ghost})
+                send_chat(text)
                 continue
             if over_ui:                         # permainan selesai
                 if over_ui.handle_event(event, (W, H)):
@@ -275,6 +299,28 @@ async def run_play(screen, ctx):
                             hud.menu.say("Dipilih: %s." % flow.name(r[1]) if ok else why, 2.5)
                     picker = None
                 continue
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F8:
+                touch.enabled = not touch.enabled            # uji kontrol sentuh di PC
+                touch.reset()
+                continue
+            if qui.info_open:                                 # panel api unggun terbuka
+                if (event.type == pygame.KEYDOWN and event.key in (pygame.K_i, pygame.K_ESCAPE)) or (
+                        event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+                    qui.info_open = False
+                continue
+            if not hud.blocking and fade is None and (touch.enabled or event.type == pygame.FINGERDOWN):
+                if touch.handle_event(event, (W, H)):
+                    continue
+            if (event.type == pygame.KEYDOWN and not hud.blocking and fade is None):
+                if event.key == pygame.K_SPACE:
+                    player.try_jump()
+                    continue
+                if event.key == pygame.K_q and flow and flow.has_quests():
+                    qui.toggle_bar()
+                    continue
+                if event.key == pygame.K_i and qui.near_bonfire and flow and flow.has_quests():
+                    qui.info_open = True
+                    continue
             if (event.type == pygame.KEYDOWN and event.key == pygame.K_m and minimap is not None
                     and not hud.blocking and not picker):
                 minimap.visible = not minimap.visible
@@ -294,6 +340,22 @@ async def run_play(screen, ctx):
             if hud.handle_event(event, (W, H)) == "exit":
                 await _leave_game(ctx, network, player)
                 return
+
+        # --- tombol sentuh (sekali tekan)
+        if hud.blocking or fade is not None or picker or over_ui or chat.open or qui.info_open:
+            touch.edge.clear()
+        else:
+            if touch.pressed("jump"):
+                player.try_jump()
+            if touch.pressed("quest"):
+                qui.toggle_bar()
+            if touch.pressed("info") and qui.near_bonfire and flow and flow.has_quests():
+                qui.info_open = True
+            if touch.pressed("chat") and flow and flow.phase in chat_phases:
+                send_chat((web_bridge.prompt_text("Pesan chat") or "").strip())
+            if touch.pressed("act") and flow and flow.phase in ("vote", "night") and (flow.ability or flow.phase == "vote"):
+                picker = do_action()
+                picker_kind = "vote" if flow.phase == "vote" else "use"
 
         # Poll network (aman di desktop maupun web)
         if network:
@@ -348,7 +410,7 @@ async def run_play(screen, ctx):
                 elif kind == "over":
                     chat.clear()
                     ctx["game_ad"] = None
-                    web_bridge.js_call("cahikGameAdClear")      # game selesai: room hilang dari daftar, tidak bisa dimasuki lagi
+                    web_bridge.js_call("cabhikGameAdClear")      # game selesai: room hilang dari daftar, tidak bisa dimasuki lagi
                     over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
                     picker = None
                     hud.dialog.idx = len(hud.dialog.lines)        # tutup dialog agar layar akhir bersih
@@ -370,6 +432,15 @@ async def run_play(screen, ctx):
                     picker = None
                     if effective_scene() != "village" and not player.ghost:
                         force_to = "village"
+                elif kind == "quest_fx":
+                    info = next((v for v in Q.SIDE.values() if v["fx"] == eff[1]), None)
+                    if info:
+                        hud.menu.say("Quest sampingan selesai! %s sampai subuh." % info["reward"], 4.0)
+                elif kind == "fire":
+                    if eff[1] >= 100:
+                        hud.menu.say("Api unggun menyala! Pandangan warga meluas.", 4.0)
+                    elif eff[1] > 0:
+                        hud.menu.say("Api unggun %d%%. Pandangan warga bertambah luas." % eff[1], 3.0)
                 elif kind == "use_result":
                     res = eff[1]
                     if res.get("role") == "seer":
@@ -419,12 +490,26 @@ async def run_play(screen, ctx):
 
         # Saat prolog tampil / menu terbuka / transisi pintu, gerak dikunci (heartbeat jaringan tetap jalan)
         dup = bool(network and time.time() - getattr(network, "duplicate_seen", 0.0) < 8.0)
-        keys = play_ui.NoKeys() if (hud.blocking or fade or picker or over_ui or dup or chat.open) else pygame.key.get_pressed()
+        blocked = bool(hud.blocking or fade or picker or over_ui or dup or chat.open or qui.info_open)
+        keys = play_ui.NoKeys() if blocked else pygame.key.get_pressed()
+        fxs = flow.quests.fx.get(str(my_uid), ()) if (flow and flow.phase == "night") else ()
+        player.speed_mult = Q.SPEED_MULT if "speed" in fxs else 1.0
+        player.high_jump = "jump" in fxs
+        axis = touch.axis((W, H)) if (touch.enabled and not blocked) else None
+        minimap_touch = touch.enabled
+        if minimap is not None:
+            minimap.touch = minimap_touch
         obstacles = cur.obstacles
         # hanya rintangan di sekitar pemain yang dicek (peta besar punya ratusan kotak)
         near = ([] if player.ghost else
                 [obstacles[i] for i in player.hitbox.inflate(96, 96).collidelistall(obstacles)] if obstacles else [])
-        player.move(keys, near, cur.width, cur.height, dt)
+        player.move(keys, near, cur.width, cur.height, dt, axis=axis)
+
+        # --- Quest malam: titik terdekat & tombol kerja (F atau tombol sentuh, ditahan)
+        work_down = (not blocked) and (keys[pygame.K_f] or touch.held("work"))
+        for msg in qui.update(flow, my_uid, qpoints, (player.hitbox.centerx, player.hitbox.bottom), dt, work_down,
+                              scene == "village" and not player.ghost and fade is None):
+            hud.menu.say(msg, 2.2)
 
         # --- Pintu: masuk rumah sendiri (desa) / keluar rumah (dalam rumah)
         if fade is None and not hud.blocking and not player.ghost:
@@ -481,6 +566,13 @@ async def run_play(screen, ctx):
         my_fx, my_fy = player.hitbox.centerx, player.hitbox.bottom
         dark_view = bool(flow and flow.is_night and not player.ghost and scene == "village")
         vision_r = night_ui.VISION_R_CINDAKU if player.role == "cindaku" else night_ui.VISION_R
+        q_on = bool(flow and flow.phase == "night" and flow.quests.active and scene == "village")
+        if player.role != "cindaku" and q_on:
+            vision_r += flow.quests.vision_bonus()                       # api unggun menyala: pandangan warga meluas
+            if "lantern" in fxs:
+                vision_r = int(vision_r * Q.LANTERN_MULT)
+        q_pct = flow.quests.percent() if q_on else 0
+        bonfire_pos = (qpoints.get("bonfire") or [None])[0]
         entities = []     # (foot_y, fungsi gambar)
         tags = []         # (surface nama, x tengah, y atas kepala) -- digambar paling atas
         if network and network.other_players:
@@ -509,8 +601,11 @@ async def run_play(screen, ctx):
                 if other_ghost and not player.ghost:
                     continue                      # hantu hanya terlihat oleh sesama hantu
                 if dark_view and scene == "village":      # malam: hanya yang ada dalam jangkauan pandang
-                    if ((curr_x - my_fx) ** 2 + (curr_y - my_fy) ** 2) ** 0.5 > vision_r + 12:
+                    dist_o = ((curr_x - my_fx) ** 2 + (curr_y - my_fy) ** 2) ** 0.5
+                    if dist_o > vision_r + 12:
                         continue
+                    if (player.role == "cindaku" and dist_o > Q.CAM_RANGE and flow.quests.has_fx(p_id, "cam")):
+                        continue                  # hadiah quest "sulit terlihat Cindaku"
 
                 status = p_data.get("status", "idle")
 
@@ -539,17 +634,27 @@ async def run_play(screen, ctx):
                 tag = name_tag(str(p_data.get("username") or "Player"), NAME_OTHER) if show_tag else None
 
                 # (x, y) yang diterima = titik KAKI pemain itu
-                def draw_other(img=draw_img, x=curr_x, y=curr_y, ax=sset.anchor[facing], h=sset.h):
-                    canvas.blit(img, (round(x) - ax + cam_x, round(y) - h + cam_y))
+                jt = current_time - p_data.get("jump_t0", -9.0)
+                oz = jump_z(jt) if 0 <= jt < JUMP_DUR else 0.0
+
+                def draw_other(img=draw_img, x=curr_x, y=curr_y, ax=sset.anchor[facing], h=sset.h, z=oz):
+                    if z > 0:
+                        draw_shadow(canvas, round(x) + cam_x, round(y) + cam_y, z)
+                    canvas.blit(img, (round(x) - ax + cam_x, round(y) - h + cam_y - int(z)))
                 if tag is not None:
-                    tags.append((tag, round(curr_x) + cam_x, round(curr_y) - sset.h + cam_y))
+                    tags.append((tag, round(curr_x) + cam_x, round(curr_y) - sset.h + cam_y - int(oz)))
 
                 entities.append((curr_y, draw_other))
 
         def draw_me():
             img = ghostify(player.image) if player.ghost else player.image
-            canvas.blit(img, (player.rect.x + cam_x, player.rect.y + cam_y))
+            if player.z > 0:
+                draw_shadow(canvas, player.hitbox.centerx + cam_x, player.hitbox.bottom + cam_y, player.z)
+            canvas.blit(img, (player.rect.x + cam_x, player.rect.y + cam_y - int(player.z)))
         entities.append((player.hitbox.bottom, draw_me))
+        if bonfire_pos and scene == "village":
+            entities.append((bonfire_pos[1], lambda: qui.draw_bonfire(canvas, (cam_x, cam_y), bonfire_pos, q_pct,
+                                                                      bool(q_on and flow.quests.lit()), now)))
         entities.sort(key=lambda e: e[0])
 
         # --- Lapisan "Same": dipotong per baris tile di kaki tiap pemain, supaya bagian peta
@@ -568,6 +673,10 @@ async def run_play(screen, ctx):
         # --- Lapisan atas (selalu menutupi pemain)
         cur.draw("above", canvas, view)
 
+        # --- Ikon titik quest yang relevan untukku (malam, di desa)
+        if q_on and flow.has_quests() and not player.ghost:
+            qui.draw_markers(canvas, (cam_x, cam_y), qpoints, flow.quests.my_tasks(my_uid), now)
+
         # --- Suasana malam: peta dikalikan warna biru gelap (halus naik/turun)
         if flow:
             left = flow.vote_left()
@@ -584,8 +693,15 @@ async def run_play(screen, ctx):
         if dark_view:
             night_ui.draw_vision(canvas, player.hitbox.centerx + cam_x, player.rect.centery + cam_y, vision_r)
 
+        # --- Api unggun menyala tetap terlihat dari jauh (di atas kegelapan) + bar persen melayang
+        if q_on and bonfire_pos:
+            if dark_view and q_pct > 0:
+                qui.draw_glow(canvas, (cam_x, cam_y), bonfire_pos, q_pct)
+                qui.draw_bonfire(canvas, (cam_x, cam_y), bonfire_pos, q_pct, flow.quests.lit(), now)
+            qui.draw_world_bar(canvas, (cam_x, cam_y), bonfire_pos, q_pct, lambda t: name_font.render(t, True, (255, 230, 170)))
+
         # --- Nama di atas kepala (nama sendiri hijau, lainnya putih), selalu terbaca
-        tags.append((name_tag(my_name, NAME_ME), player.hitbox.centerx + cam_x, player.rect.top + cam_y))
+        tags.append((name_tag(my_name, NAME_ME), player.hitbox.centerx + cam_x, player.rect.top + cam_y - int(player.z)))
         for surf, cx, top in tags:
             canvas.blit(surf, (cx - surf.get_width() // 2, top - surf.get_height() - 1))
 
@@ -633,12 +749,39 @@ async def run_play(screen, ctx):
                 for d in network.other_players.values():
                     if d.get("scene", "village") == "village" and (player.ghost or not d.get("ghost")):
                         dots.append((d["current_x"], d["current_y"]))
+            marks = []
+            if q_on and "map" in fxs and not player.ghost:
+                for t in flow.quests.my_tasks(my_uid):
+                    skip = set(t.get("skip") or ())
+                    col = quest_ui.ICON_COLORS.get(t["pt_kind"], (255, 255, 255))
+                    marks += [(px, py, col) for i, (px, py) in enumerate(qpoints.get(t["pt_kind"], ()))
+                              if "%s:%d" % (t["pt_kind"], i) not in skip]
             mini_rect = minimap.draw(screen, view, (player.hitbox.centerx, player.hitbox.bottom), my_door_pt, dots,
-                                     bool(flow and flow.is_night))
+                                     bool(flow and flow.is_night), marks)
         if flow and flow.phase in chat_phases or chat.msgs:
-            chat.draw(screen, (mini_rect.top - 10) if mini_rect else screen.get_height() - 12, player.ghost)
+            _u = play_ui._metrics(W, H)[0]
+            chat.draw(screen, (screen.get_height() - int(170 * _u)) if touch.enabled else
+                      ((mini_rect.top - 10) if mini_rect else screen.get_height() - 12), player.ghost)
         if dup:
             night_ui.draw_hint(screen, "Akun ini aktif di tab/perangkat lain! Tutup salah satunya.", row=2)
+        # --- HUD quest & kontrol sentuh
+        if flow and not over_ui:
+            if flow.phase == "night" and not player.ghost:
+                qui.draw_bar(screen, flow, my_uid, touch.enabled)
+                if scene != "village":
+                    qui.draw_reminder(screen, flow, my_uid)
+                else:
+                    qui.draw_prompt(screen, touch.enabled)
+                    qui.draw_near_hint(screen, touch.enabled)
+            qui.draw_info(screen, flow)
+        if touch.enabled and not hud.blocking and not over_ui and not picker:
+            vis = touch.visible
+            vis["act"] = bool(flow and not player.ghost and (flow.phase == "vote" or (flow.phase == "night" and flow.ability)))
+            vis["work"] = qui.target is not None and not qui.target["task"]["blocked"]
+            vis["info"] = bool(qui.near_bonfire and flow and flow.has_quests())
+            vis["quest"] = bool(flow and flow.has_quests())
+            vis["chat"] = bool(flow and flow.phase in chat_phases)
+            touch.draw(screen)
         hud.draw(screen)
         if picker:
             picker.draw(screen)

@@ -1,5 +1,5 @@
 """
-Sprite karakter CAHIK: 6 karakter (satu per role), masing-masing satu file strip
+Sprite karakter CABHIK: 6 karakter (satu per role), masing-masing satu file strip
 assets/sprites/char_<role>.png berisi frame jalan menghadap KANAN berjajar horizontal.
 Frame menghadap kiri dibuat otomatis dengan cermin (flip).
 

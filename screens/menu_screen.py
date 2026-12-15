@@ -1,5 +1,5 @@
 """
-Menu utama CAHIK.
+Menu utama CABHIK.
 
 Alur: Menu utama (Play / Shop / Social / Settings)
         └─ Play  -> dialog "Room List"
@@ -361,7 +361,7 @@ class MenuScreen:
     def _draw_main(self, screen, W, H):
         u, k, ks, px = self.m
         bw, bh, gap = int(300 * u), int(54 * u), int(14 * u)
-        title = ui.text_surf("CAHIK", k * 3, ui.GOLD, ui.GOLD_SH)
+        title = ui.text_surf("CABHIK", k * 3, ui.GOLD, ui.GOLD_SH)
         sub = ui.text_surf("Cindaku: Arena Hantu & Intrik Kampung", ks, ui.WHITE, ui.SHADOW)
         head_h = title.get_height() + int(8 * u) + sub.get_height()
         total = head_h + int(34 * u) + 4 * bh + 3 * gap

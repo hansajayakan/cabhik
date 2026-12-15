@@ -15,7 +15,7 @@ async def _run_auth_web(screen, ctx):
     Di web, form login/signup SUDAH ditangani oleh index.html + auth.js
     (Supabase JS SDK) yang tampil sebagai overlay HTML di atas canvas.
     Layar pygame di sini cuma menunggu sampai auth.js menaruh sesi di
-    window.CAHIK_SESSION_JSON, lalu lanjut ke MENU.
+    window.CABHIK_SESSION_JSON, lalu lanjut ke MENU.
     """
     clock = pygame.time.Clock()
     font = pygame.font.Font(None, 32)
@@ -169,7 +169,7 @@ async def _run_auth_desktop(screen, ctx):
 
         screen.fill((30, 30, 30))
 
-        title_surf = font_title.render("CAHIK", True, (200, 50, 50))
+        title_surf = font_title.render("CABHIK", True, (200, 50, 50))
         screen.blit(title_surf, (W // 2 - title_surf.get_width() // 2, 50))
 
         btn_tab_login.color = pygame.Color('dodgerblue2') if auth_tab == "LOGIN" else pygame.Color('gray40')

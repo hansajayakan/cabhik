@@ -31,14 +31,14 @@ function tunjukkanNotif(pesan, tipe) {
 }
 
 // Sembunyikan overlay login & serahkan sesi ke Python (dibaca lewat
-// platform.window.CAHIK_SESSION_JSON di core/web_bridge.py)
+// platform.window.CABHIK_SESSION_JSON di core/web_bridge.py)
 function masukKeGame(userId, username) {
     if (window.MM) {
         window.MM.UME = true;
     }
-    window.CAHIK_SESSION_JSON = JSON.stringify({ id: userId, username: username });
+    window.CABHIK_SESSION_JSON = JSON.stringify({ id: userId, username: username });
 
-    const overlay = document.getElementById('cahik-auth-overlay') || document.querySelector('.gapura-container');
+    const overlay = document.getElementById('cabhik-auth-overlay') || document.querySelector('.gapura-container');
     if (overlay) overlay.style.display = 'none';
     const container = document.querySelector('.gapura-container');
     if (container) container.style.display = 'none';

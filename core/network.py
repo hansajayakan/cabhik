@@ -86,6 +86,7 @@ class NetworkManager:
             self.other_players.pop(p_id, None)
             return
 
+        jumped = bool(data.get("jump"))
         if p_id not in self.other_players:
             self.other_players[p_id] = {
                 "current_x": data.get("x"), "current_y": data.get("y"),
@@ -96,6 +97,8 @@ class NetworkManager:
                 "ghost": bool(data.get("ghost", False)),
                 "last_update": time.time()
             }
+            if jumped:
+                self.other_players[p_id]["jump_t0"] = time.time()
         else:
             scene = data.get("scene", "village")
             if scene != self.other_players[p_id].get("scene", "village"):
@@ -109,6 +112,8 @@ class NetworkManager:
             self.other_players[p_id]["status"] = data.get("status")
             self.other_players[p_id]["role"] = data.get("role", "villager")
             self.other_players[p_id]["last_update"] = time.time()
+            if jumped and time.time() - self.other_players[p_id].get("jump_t0", 0.0) > 0.6:
+                self.other_players[p_id]["jump_t0"] = time.time()      # animasi lompat di layar kita
 
     def poll_web_incoming(self):
         """Panggil ini SEKALI PER FRAME dari game loop (aman dipanggil di
@@ -139,7 +144,7 @@ class NetworkManager:
         out, self._events = self._events, []
         return out
 
-    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False):
+    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False):
         if not self.channel or not self.my_id:
             return
 
@@ -147,15 +152,15 @@ class NetworkManager:
             web_bridge.send_position({
                 "id": player_id, "username": username,
                 "x": x, "y": y, "status": status, "role": role, "scene": scene,
-                "ghost": ghost
+                "ghost": ghost, "jump": 1 if jump else 0
             })
             return
 
         asyncio.create_task(
-            self._send_position_async(player_id, username, x, y, status, role, scene, ghost)
+            self._send_position_async(player_id, username, x, y, status, role, scene, ghost, jump)
         )
 
-    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False):
+    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False):
         try:
             await self.channel.send_broadcast(
                 "player_move",
@@ -167,7 +172,8 @@ class NetworkManager:
                     "status": status,
                     "role": role,
                     "scene": scene,
-                    "ghost": ghost
+                    "ghost": ghost,
+                    "jump": 1 if jump else 0
                 }
             )
         except Exception:

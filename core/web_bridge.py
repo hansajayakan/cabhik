@@ -6,12 +6,12 @@ supaya file yang memanggilnya (network.py, auth_screen.py, dst) tidak perlu
 if/else platform berserakan di banyak tempat.
 
 Kontrak dengan sisi JavaScript (lihat static/js/game_bridge.js):
-    window.CAHIK_SESSION_JSON   -> string JSON {"id":..,"username":..} atau null
-    window.cahikGameReady()     -> Python panggil ini setelah layar AUTH selesai
-    window.cahikJoinRoom(u, r)  -> Python minta JS subscribe channel realtime
-    window.cahikLeaveRoom()     -> Python minta JS unsubscribe
-    window.cahikSendPosition(s) -> Python kirim posisi (s = JSON string)
-    window.cahikIncoming        -> array JS berisi JSON string, diisi JS saat
+    window.CABHIK_SESSION_JSON   -> string JSON {"id":..,"username":..} atau null
+    window.cabhikGameReady()     -> Python panggil ini setelah layar AUTH selesai
+    window.cabhikJoinRoom(u, r)  -> Python minta JS subscribe channel realtime
+    window.cabhikLeaveRoom()     -> Python minta JS unsubscribe
+    window.cabhikSendPosition(s) -> Python kirim posisi (s = JSON string)
+    window.cabhikIncoming        -> array JS berisi JSON string, diisi JS saat
                                     ada broadcast masuk, dikosongkan oleh Python
 
 Lobby (daftar room / ruang tunggu) -- dipakai core/lobby.py lewat js_call,
@@ -57,7 +57,7 @@ def log(*args):
     print(msg)
     if IS_WEB and _window:
         try:
-            _window.console.log(f"[CAHIK] {msg}")
+            _window.console.log(f"[CABHIK] {msg}")
         except Exception:
             pass
 
@@ -67,7 +67,7 @@ def get_session():
     if not IS_WEB:
         return None
     try:
-        raw = _window.CAHIK_SESSION_JSON
+        raw = _window.CABHIK_SESSION_JSON
         if not raw or str(raw) in ("undefined", "null", "None", ""):
             return None
         return json.loads(str(raw))
@@ -81,7 +81,7 @@ def notify_game_ready():
     if not IS_WEB:
         return
     try:
-        _window.cahikGameReady()
+        _window.cabhikGameReady()
     except Exception:
         pass
 
@@ -90,7 +90,7 @@ def join_room(username, room_id):
     if not IS_WEB:
         return
     try:
-        _window.cahikJoinRoom(username, room_id)
+        _window.cabhikJoinRoom(username, room_id)
     except Exception as e:
         print(f"[web_bridge] gagal join room: {e}")
 
@@ -99,7 +99,7 @@ def leave_room():
     if not IS_WEB:
         return
     try:
-        _window.cahikLeaveRoom()
+        _window.cabhikLeaveRoom()
     except Exception:
         pass
 
@@ -108,7 +108,7 @@ def send_position(payload: dict):
     if not IS_WEB:
         return
     try:
-        _window.cahikSendPosition(json.dumps(payload))
+        _window.cabhikSendPosition(json.dumps(payload))
     except Exception:
         pass
 
@@ -167,20 +167,20 @@ def send_event(payload: dict):
     if not IS_WEB:
         return
     try:
-        _window.cahikSendEvent(json.dumps(payload))
+        _window.cabhikSendEvent(json.dumps(payload))
     except Exception:
         pass
 
 
 def poll_events():
-    """Kosongkan antrean window.cahikGameEvents."""
-    return poll_queue("cahikGameEvents")
+    """Kosongkan antrean window.cabhikGameEvents."""
+    return poll_queue("cabhikGameEvents")
 
 
 def poll_incoming():
-    """Kosongkan antrean window.cahikIncoming, kembalikan sebagai list of dict.
+    """Kosongkan antrean window.cabhikIncoming, kembalikan sebagai list of dict.
     Dipanggil sekali per frame dari NetworkManager saat IS_WEB."""
-    return poll_queue("cahikIncoming")
+    return poll_queue("cabhikIncoming")
 
 # ----------------------------------------------------------------------
 # Kesehatan koneksi room game
@@ -189,14 +189,14 @@ def net_state():
     """'ok' | 'reconnecting' | 'off' (di desktop selalu 'ok')."""
     if not IS_WEB:
         return "ok"
-    return js_get("cahikNetState") or "off"
+    return js_get("cabhikNetState") or "off"
 
 
 def last_rx_age():
     """Detik sejak paket realtime terakhir dari pemain lain (None bila belum ada info)."""
     if not IS_WEB:
         return None
-    raw = js_get("cahikLastRx")
+    raw = js_get("cabhikLastRx")
     try:
         ms = float(raw)
     except (TypeError, ValueError):
@@ -209,4 +209,29 @@ def last_rx_age():
 
 def game_reconnect():
     """Bangun ulang channel room game (koneksi diam-diam putus)."""
-    js_call("cahikGameReconnect")
+    js_call("cabhikGameReconnect")
+
+
+# ----------------------------------------------------------------------
+# Perangkat sentuh (HP / tablet)
+# ----------------------------------------------------------------------
+def is_touch_device():
+    """True bila browser melaporkan layar sentuh (HP/tablet). Selalu False di desktop."""
+    if not IS_WEB:
+        return False
+    try:
+        return int(_window.navigator.maxTouchPoints or 0) > 0 and bool(
+            _window.matchMedia("(pointer: coarse)").matches)
+    except Exception:
+        return False
+
+
+def prompt_text(title, default=""):
+    """Kotak input bawaan browser (memunculkan keyboard HP). Return teks, atau None bila dibatalkan / di desktop."""
+    if not IS_WEB:
+        return None
+    try:
+        res = _window.prompt(title, default)
+        return None if res is None or str(res) in ("null", "undefined", "None") else str(res)
+    except Exception:
+        return None

@@ -1,5 +1,5 @@
 """
-Definisi 6 role CAHIK + aturan komposisinya.
+Definisi 6 role CABHIK + aturan komposisinya.
 
 Aturan (sesuai desain):
   * Cindaku (werewolf)  : minimal 1. Maksimal 2, TAPI 2 hanya boleh kalau

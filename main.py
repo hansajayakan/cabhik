@@ -16,7 +16,7 @@ from screens.play_screen import run_play
 
 pygame.init()
 screen = pygame.display.set_mode((800, 600), pygame.RESIZABLE)
-pygame.display.set_caption("Kartu Hantu Nusantara (CAHIK)")
+pygame.display.set_caption("Kartu Hantu Nusantara (CABHIK)")
 
 SUPABASE_URL = "https://ckfhopanlonbqppseoqt.supabase.co"
 SUPABASE_KEY = "sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW"

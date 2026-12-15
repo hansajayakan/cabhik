@@ -2,6 +2,18 @@ import pygame
 
 from . import sprites
 
+JUMP_DUR = 0.42          # detik di udara
+JUMP_H = 16              # tinggi lompatan (px dunia)
+JUMP_COOLDOWN = 0.12     # jeda sebelum bisa lompat lagi
+JUMP_MULT_HIGH = 1.8
+THIN_OBSTACLE = 20       # rintangan setipis ini (pagar) bisa dilompati bila punya fx "jump" (lompatan tinggi)
+
+
+def jump_z(t, height=JUMP_H):
+    """Tinggi (px) pada waktu t detik sejak lompat: parabola 0 -> height -> 0 selama JUMP_DUR."""
+    f = max(0.0, min(1.0, t / JUMP_DUR))
+    return 4.0 * height * f * (1.0 - f)
+
 
 class Player(pygame.sprite.Sprite):
     """Pemain lokal.
@@ -34,6 +46,13 @@ class Player(pygame.sprite.Sprite):
         self.last_status = "idle"
         self.ghost = False                  # True = sudah mati, jadi hantu (bebas tembus, hanya terlihat hantu lain)
         self.scene = "village"              # "village" atau "house" (dikirim ke pemain lain)
+        self.jump_t = None                  # detik sejak mulai lompat (None = di tanah)
+        self.jump_cd = 0.0
+        self.z = 0.0                        # tinggi lompatan sekarang (px); hanya visual, hitbox tetap di tanah
+        self.speed_mult = 1.0               # quest sampingan: lari cepat
+        self.high_jump = False              # quest sampingan: lompatan tinggi
+        self.jump_sent = False
+        self._safe = self.hitbox.topleft    # posisi aman terakhir (untuk mendarat dari lompatan tinggi)
 
     # ------------------------------------------------------------------
     def set_scene(self, scene):
@@ -46,15 +65,40 @@ class Player(pygame.sprite.Sprite):
             self.ghost = value
             self.last_status = None         # paksa kirim agar pemain lain langsung tahu
 
+    def try_jump(self):
+        """Mulai lompat bila sedang di tanah. Return True bila lompat dimulai."""
+        if self.jump_t is not None or self.jump_cd > 0:
+            return False
+        self.jump_t = 0.0
+        self.last_status = None             # paksa kirim posisi (bawa penanda lompat) ke pemain lain
+        return True
+
+    @property
+    def jump_height(self):
+        return JUMP_H * (JUMP_MULT_HIGH if self.high_jump else 1.0)
+
     def sync_rect(self):
         """Susun kotak gambar dari hitbox: telapak kaki di bawah-tengah hitbox."""
         self.rect.size = self.image.get_size()
         self.rect.bottom = self.hitbox.bottom
         self.rect.left = self.hitbox.centerx - self.sheet.anchor[self.facing]
 
-    def move(self, keys, obstacles, map_width, map_height, dt=None):
+    def move(self, keys, obstacles, map_width, map_height, dt=None, axis=None):
+        """axis = (ax, ay) dari joystick sentuh (-1..1) atau None."""
         dt = (1 / 60.0) if dt is None else dt
-        step = self.speed * dt * 60.0       # kecepatan per detik, sama di semua FPS
+        step = self.speed * self.speed_mult * dt * 60.0       # kecepatan per detik, sama di semua FPS
+        all_obstacles = obstacles
+        # lompat: hanya visual; lompatan tinggi boleh melewati rintangan tipis (pagar) selagi di udara
+        if self.jump_cd > 0:
+            self.jump_cd = max(0.0, self.jump_cd - dt)
+        if self.jump_t is not None:
+            self.jump_t += dt
+            if self.jump_t >= JUMP_DUR:
+                self.jump_t, self.z, self.jump_cd = None, 0.0, JUMP_COOLDOWN
+            else:
+                self.z = jump_z(self.jump_t, self.jump_height)
+                if self.high_jump and self.z >= 9:
+                    obstacles = [o for o in obstacles if min(o.w, o.h) > THIN_OBSTACLE]
 
         direction = pygame.math.Vector2(0, 0)
         is_moving = False
@@ -79,7 +123,16 @@ class Player(pygame.sprite.Sprite):
             self.status = "down"
             is_moving = True
 
-        if direction.magnitude() > 0:
+        if axis is not None and (axis[0] * axis[0] + axis[1] * axis[1]) > 0.04:
+            direction = pygame.math.Vector2(axis[0], axis[1])
+            is_moving = True
+            if abs(direction.x) >= abs(direction.y):
+                self.status = self.facing = "right" if direction.x > 0 else "left"
+            else:
+                self.status = "down" if direction.y > 0 else "up"
+            if direction.magnitude() > 1:
+                direction = direction.normalize()
+        elif direction.magnitude() > 0:
             direction = direction.normalize()
 
         self.pos.x += direction.x * step
@@ -103,6 +156,14 @@ class Player(pygame.sprite.Sprite):
         elif self.hitbox.bottom > map_height:
             self.hitbox.bottom = map_height
             self.pos.y = self.hitbox.y
+
+        # mendarat di dalam rintangan (dari lompatan tinggi): kembali ke titik aman terakhir
+        if self.jump_t is None:
+            if self.hitbox.collidelist(all_obstacles) != -1:
+                self.hitbox.topleft = self._safe
+                self.pos.update(self.hitbox.topleft)
+            else:
+                self._safe = self.hitbox.topleft
 
         # animasi (berbasis waktu)
         if is_moving:
@@ -155,7 +216,8 @@ class Player(pygame.sprite.Sprite):
                     status=current_status,
                     role=self.role,
                     scene=self.scene,
-                    ghost=self.ghost
+                    ghost=self.ghost,
+                    jump=self.jump_t is not None
                 )
                 self.last_send_time = current_time
                 self.last_status = current_status
