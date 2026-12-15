@@ -146,8 +146,6 @@ async def run_play(screen, ctx):
         else:
             hud.menu.say("Usul percepat voting tidak tersedia sekarang.", 2.5)
     hud.menu.skip_cb = propose_skip
-    if web_bridge.IS_WEB:
-        hud.menu.full_cb = lambda: web_bridge.js_call("cabhikFullscreen")
     hud.menu.quality_label = lambda: "Grafis: %s" % ("Rendah" if ctx.get("quality") == "low" else "Normal")
     hud.begin()
     if flow and getattr(flow, "rejoin", False):          # masuk kembali di tengah game: tanpa prolog
