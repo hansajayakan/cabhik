@@ -13,6 +13,7 @@ import numpy as np
 SR = 44100
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "audio")
+WEB_OUT = os.path.join(ROOT, "static", "audio")
 rng = np.random.default_rng(7)
 
 
@@ -297,6 +298,9 @@ def write_ogg(name, x, peak=0.85, loop=False):
             w.writeframes(pcm.tobytes())
         dst = os.path.join(OUT, name + ".ogg")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", dst], check=True)
+    os.makedirs(WEB_OUT, exist_ok=True)               # salinan untuk versi web (diputar lewat HTML5 Audio dari static/)
+    with open(dst, "rb") as src, open(os.path.join(WEB_OUT, name + ".ogg"), "wb") as out:
+        out.write(src.read())
     return dst
 
 

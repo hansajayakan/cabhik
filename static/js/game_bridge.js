@@ -505,3 +505,63 @@ window.cabhikAwardXp = async function (gameId, xp, win, coins) {
         }
     }
 };
+
+
+// ======================================================================
+// Audio versi web: HTML5 Audio (BUKAN pygame.mixer). Mixer pygbag memakai ScriptProcessorNode di thread utama
+// sehingga suara kresek saat frame berat. File ada di static/audio/ (disalin tools/gen_audio.py).
+// ======================================================================
+const CABHIK_AUDIO = { music: null, name: '', mvol: 0.33, svol: 0.8, mute: false, base: {}, fade: null };
+
+function cabhikAudioApply() {
+    if (CABHIK_AUDIO.music) CABHIK_AUDIO.music.volume = CABHIK_AUDIO.mute ? 0 : Math.max(0, Math.min(1, CABHIK_AUDIO.mvol));
+}
+
+function cabhikAudioTryPlay() {
+    const m = CABHIK_AUDIO.music;
+    if (m && CABHIK_AUDIO.name && m.paused) {
+        const p = m.play();
+        if (p && p.catch) p.catch(() => { });          // diblokir browser sampai ada sentuhan: dicoba lagi di bawah
+    }
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, cabhikAudioTryPlay, { passive: true }));
+
+window.cabhikAudioVol = function (musicVol, sfxVol, mute) {
+    CABHIK_AUDIO.mvol = Number(musicVol);
+    CABHIK_AUDIO.svol = Number(sfxVol);
+    CABHIK_AUDIO.mute = !!mute;
+    cabhikAudioApply();
+};
+
+window.cabhikAudioMusic = function (name) {
+    name = String(name || '');
+    if (name === CABHIK_AUDIO.name) return;
+    CABHIK_AUDIO.name = name;
+    if (CABHIK_AUDIO.fade) { clearInterval(CABHIK_AUDIO.fade); CABHIK_AUDIO.fade = null; }
+    const old = CABHIK_AUDIO.music;
+    const next = name ? new Audio('audio/music_' + name + '.ogg') : null;
+    if (next) { next.loop = true; next.preload = 'auto'; }
+    // pergantian lagu: lagu lama memudar, lagu baru langsung mulai
+    CABHIK_AUDIO.music = next;
+    cabhikAudioApply();
+    if (old) {
+        let v = old.volume;
+        const t = setInterval(() => {
+            v -= 0.05;
+            if (v <= 0) { clearInterval(t); old.pause(); old.src = ''; } else old.volume = v;
+        }, 60);
+    }
+    cabhikAudioTryPlay();
+};
+
+window.cabhikSfx = function (name, vol) {
+    if (CABHIK_AUDIO.mute || CABHIK_AUDIO.svol <= 0) return;
+    let b = CABHIK_AUDIO.base[name];
+    if (!b) { b = CABHIK_AUDIO.base[name] = new Audio('audio/' + name + '.ogg'); b.preload = 'auto'; }
+    try {
+        const a = b.cloneNode();
+        a.volume = Math.max(0, Math.min(1, CABHIK_AUDIO.svol * Number(vol || 1)));
+        const p = a.play();
+        if (p && p.catch) p.catch(() => { });
+    } catch (e) { }
+};

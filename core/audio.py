@@ -28,6 +28,7 @@ def _find(name):
 class Audio:
     def __init__(self):
         self.ok = False
+        self.web = False
         self.vol_music = 6
         self.vol_sfx = 8
         self.mute = False
@@ -43,9 +44,20 @@ class Audio:
             self.mute = str(web_bridge.pref_get("mute", "0")) == "1"
         except Exception:
             pass
+        if web_bridge.IS_WEB:
+            # Versi web: suara lewat HTML5 Audio (game_bridge.js). pygame.mixer di pygbag memakai ScriptProcessorNode
+            # di thread utama -> kresek saat frame berat, jadi dimatikan.
+            try:
+                pygame.mixer.quit()
+            except Exception:
+                pass
+            self.web = True
+            self.ok = True
+            self._apply()
+            return
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(44100, -16, 2, 2048)       # buffer besar: mencegah suara putus-putus (kresek) di HP/browser
+                pygame.mixer.init(44100, -16, 2, 2048)       # buffer besar: mencegah suara putus-putus
             self.ok = bool(pygame.mixer.get_init())
         except Exception as e:
             web_bridge.log("audio: mixer tidak tersedia:", e)
@@ -55,6 +67,9 @@ class Audio:
     # ------------------------------------------------------------ pengaturan
     def _apply(self):
         if not self.ok:
+            return
+        if self.web:
+            web_bridge.js_call("cabhikAudioVol", self.vol_music / 10.0 * MUSIC_SCALE, self.vol_sfx / 10.0, self.mute)
             return
         try:
             pygame.mixer.music.set_volume(0.0 if self.mute else self.vol_music / 10.0 * MUSIC_SCALE)
@@ -84,6 +99,9 @@ class Audio:
         if now - self._last.get(name, 0.0) < MIN_GAP:
             return
         self._last[name] = now
+        if self.web:
+            web_bridge.js_call("cabhikSfx", name, float(volume))
+            return
         snd = self._snd.get(name)
         if snd is None and name not in self._snd:
             p = _find(name)
@@ -105,6 +123,9 @@ class Audio:
         if not self.ok or name == self._track:
             return
         self._track = name
+        if self.web:
+            web_bridge.js_call("cabhikAudioMusic", name or "")
+            return
         try:
             if name is None:
                 pygame.mixer.music.fadeout(600)
