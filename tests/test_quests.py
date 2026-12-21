@@ -37,9 +37,7 @@ def step(net, t, secs=0.0):
 def to_night(net, t):
     net.flows["a"].begin()
     step(net, t)
-    t[0] += gf.DAY_SECONDS + 0.1
-    step(net, t)
-    t[0] += gf.VOTE_SECONDS + 0.1
+    t[0] += gf.DAY_SECONDS + 0.1                  # Hari ke-1 tanpa voting: langsung malam
     step(net, t)
     step(net, t, 1.1)
 
@@ -168,6 +166,7 @@ def test_shield_and_no_stacking():
     assert q.has_fx(victim, "shield")
     net.flows["b"].use(victim)                                    # Hansip juga melindungi: tidak bertumpuk, tetap 1 perlindungan
     step(net, t, 0.1)
+    step(net, t, gf.STRIKE_FROM)                                  # serangan baru boleh setelah jendela Hansip
     host.use(victim)
     step(net, t, 0.1)
     assert victim not in host.dead                                # selamat

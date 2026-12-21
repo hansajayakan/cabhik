@@ -169,6 +169,7 @@ class GameMenu:
         self.quality_label = lambda: "Settings"
         self.skip_ok = None           # () -> bool: tampilkan item "Usul percepat voting"
         self.skip_cb = None
+        self.skip_text = lambda: "Percepat Voting"
         self.full_cb = None           # layar penuh / buka di tab baru (web)
         self.sound_cb = None          # ganti nyala/mati suara; sound_label() -> teks
         self.sound_label = lambda: "Suara"
@@ -267,7 +268,7 @@ class GameMenu:
             pygame.draw.rect(screen, ui.WHITE, r)
 
         if not self.open and self.skip_ok and self.skip_ok():
-            ui.draw_mc_button(screen, self.skip_btn, "Percepat Voting", ks, hover=self.skip_btn.collidepoint(mouse))
+            ui.draw_mc_button(screen, self.skip_btn, self.skip_text(), ks, hover=self.skip_btn.collidepoint(mouse))
 
         if self.open:
             ui.draw_dim(screen, 150)
@@ -306,7 +307,11 @@ class PlayHUD:
         self.menu = GameMenu()
 
     def say(self, lines):
-        """Tampilkan dialog baru: lines = [(pembicara, teks), ...]."""
+        """Tampilkan dialog: lines = [(pembicara, teks), ...]. Bila masih ada dialog yang tampil, baris baru
+        DIANTREKAN di belakangnya (tidak menimpa), jadi mis. hasil voting lalu pengantar malam terbaca semua."""
+        if self.dialog.active:
+            self.dialog.lines.extend(lines)
+            return
         self.dialog = DialogBox(lines)
         self.dialog.start()
 

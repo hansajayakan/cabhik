@@ -17,16 +17,17 @@ DARK_ALPHA = 244          # gelapnya area di luar jangkauan pandang (0-255)
 
 # ---- dialog saat malam tiba ----
 NIGHT_INTRO = {
-    "bodyguard": ("Hansip", "Malam tiba. Kamu boleh keluar rumah. Tekan E untuk memilih SATU nama yang ingin kamu "
-                            "lindungi malam ini. Orang itu selamat dari serangan Cindaku dan Pemburu. "
-                            "Memakainya hanya sekali, dan boleh tidak dipakai."),
+    "bodyguard": ("Hansip", "Malam tiba. Segera pilih SATU nama yang ingin kamu lindungi (tekan E). Waktumu hanya "
+                            "%d detik di awal malam, sebelum Cindaku dan Pemburu mulai beraksi. Orang itu selamat dari "
+                            "serangan mereka sampai pagi." % gf.PROTECT_SECONDS),
     "seer": ("Dukun", "Malam tiba. Kamu boleh keluar rumah. Tekan E untuk memilih SATU nama yang ingin kamu "
                       "terawang. Kamu akan tahu perannya. Hanya sekali semalam, dan boleh tidak dipakai."),
-    "hunter": ("Pemburu", "Malam tiba. Kejar orang yang kamu curigai, lalu tekan E saat dia dekat untuk menembaknya. "
-                          "Peluru hanya satu semalam, dan siapa pun yang kena akan tewas. Pikirkan baik-baik!"),
-    "cindaku": ("Cindaku", "Malam tiba. Waktunya berburu. Kejar warga yang sendirian, lalu tekan E saat dia dekat "
-                           "untuk menerkamnya. Satu terkaman semalam. Sesama Cindaku tidak boleh saling membunuh, "
-                           "dan kamu bisa melihat nama sesama Cindaku."),
+    "hunter": ("Pemburu", "Malam tiba. Setelah %d detik pertama, kejar orang yang kamu curigai lalu tekan E saat dia "
+                          "dekat untuk menembaknya. Peluru hanya satu semalam, dan yang kena akan tewas (kecuali "
+                          "dilindungi). Pikirkan baik-baik!" % gf.PROTECT_SECONDS),
+    "cindaku": ("Cindaku", "Malam tiba. Waktunya berburu. Setelah %d detik pertama, kejar warga yang sendirian lalu "
+                           "tekan E saat dia dekat untuk menerkamnya. Hanya SATU terkaman semalam untuk semua Cindaku. "
+                           "Kamu bisa melihat nama sesama Cindaku." % gf.PROTECT_SECONDS),
 }
 GENERIC_NIGHT = "Malam tiba. Pandanganmu terbatas dan nama pemain lain tersembunyi. Berhati-hatilah di luar rumah."
 GHOST_INTRO = ("Arwah", "Kamu sudah tewas dan menjadi hantu. Kamu bebas melayang ke mana saja dan menembus apa pun. "
@@ -154,8 +155,8 @@ def draw_clock(screen, flow):
 
 
 def draw_countdown(screen, flow, in_village):
-    """Sisa <= COUNTDOWN_FROM detik di siang: angka besar + peringatan masuk rumah."""
-    left = flow.vote_left()
+    """Sisa <= COUNTDOWN_FROM detik sebelum malam: angka besar + peringatan masuk rumah."""
+    left = flow.dusk_left()
     if left is None or left > gf.COUNTDOWN_FROM:
         return
     W, H = screen.get_size()

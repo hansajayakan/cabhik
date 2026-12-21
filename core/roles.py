@@ -52,7 +52,7 @@ ROLES = {
     "seer":      {"name": "Dukun",         "short": "Dukun",   "en": "Seer",
                   "desc": "Mengintip peran seorang pemain",         "color": (176, 124, 224)},
     "hunter":    {"name": "Pemburu",       "short": "Pemburu", "en": "Hunter",
-                  "desc": "Membawa satu pemain saat tersingkir",    "color": (224, 150, 70)},
+                  "desc": "Menembak satu pemain tiap malam",        "color": (224, 150, 70)},
     "mayor":     {"name": "Kepala Desa",   "short": "Kades",   "en": "Mayor",
                   "desc": "Bisa menolak hasil voting (sekali)",    "color": (236, 204, 88)},
 }

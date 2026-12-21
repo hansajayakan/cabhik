@@ -1,6 +1,7 @@
 """
 Alur permainan CABHIK:
     Hari N (siang) -> Voting N -> Malam N (bebas, kemampuan 1x) -> subuh -> Hari N+1 ... -> pemenang
+    (Hari ke-1 tanpa voting: langsung Malam 1. Awal malam = jendela Hansip; serangan sesudahnya.)
 
 Tanpa pygame, jadi bisa dites sendiri. Cara kerjanya:
 
@@ -31,6 +32,8 @@ SKIP_ASK_SECONDS = 15     # waktu pemain menjawab usul "percepat voting" (setuju
 SKIP_MIN_LEFT = 20        # usul hanya boleh bila sisa waktu siang lebih dari ini (detik)
 COUNTDOWN_FROM = 10       # sisa detik voting saat hitung mundur + peringatan "masuk rumah" muncul
 NIGHT_SECONDS = 120       # lama sesi malam (semua peran bebas beraksi di dalamnya)
+PROTECT_SECONDS = 25      # awal malam: Hansip WAJIB memilih dalam waktu ini; Cindaku/Pemburu belum bisa menyerang
+STRIKE_FROM = PROTECT_SECONDS + 1.5    # (klien) detik malam saat serangan mulai boleh (host menerima mulai +1.0)
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
 RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
 HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
@@ -85,6 +88,7 @@ class GameFlow:
         self._skip_seen = 0
         self._vpend = None
         self._seen_veto = 0
+        self._seen_team = 0
         self.stats = {}                 # uid -> {"items","ignite","side","sab","kill"} (dicatat host, untuk XP akhir game)
         self.gid = ""                   # id unik game ini (klaim XP satu kali per game)
         self.win = None                 # {"side": "warga"|"cindaku", "cycle": n} bila game selesai
@@ -107,7 +111,7 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "skip": None, "skip_cycle": 0, "fire": 0, "stats": {}, "xpseen": {}, "gid": ""}
+                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "skip": None, "skip_cycle": 0, "fire": 0, "stats": {}, "xpseen": {}, "gid": "", "rj": {}}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -167,12 +171,55 @@ class GameFlow:
         """Jenis kemampuan malam peranku: "pick" / "strike" / None."""
         return ABILITIES.get(self.my_role)
 
+    def night_elapsed(self, now=None):
+        """Detik sejak malam dimulai (None bila bukan malam)."""
+        left = self.night_left(now)
+        return None if left is None else NIGHT_SECONDS - left
+
+    def protect_left(self, now=None):
+        """Sisa detik jendela memilih Hansip di awal malam (0 bila sudah lewat / bukan malam)."""
+        el = self.night_elapsed(now)
+        return 0.0 if el is None else max(0.0, PROTECT_SECONDS - el)
+
+    def strike_wait(self, now=None):
+        """Sisa detik sampai Cindaku/Pemburu boleh menyerang (0 = sudah boleh)."""
+        el = self.night_elapsed(now)
+        return 0.0 if el is None else max(0.0, STRIKE_FROM - el)
+
+    def team_used(self):
+        """Cindaku: uid rekan Cindaku yang sudah menerkam malam ini (satu terkaman per malam untuk satu tim), atau None."""
+        if self.my_role != "cindaku" or self.phase != "night":
+            return None
+        return next((u for u in self.uses if u != self.me and self.roles.get(u) == "cindaku"), None)
+
+    def use_block(self):
+        """Alasan kemampuan belum/tidak bisa dipakai karena waktu atau rekan ("" = boleh)."""
+        if self.phase != "night":
+            return ""
+        role = self.my_role
+        if role == "bodyguard" and self.protect_left() <= 0:
+            return "Waktu memilih perlindungan sudah habis (hanya di awal malam)."
+        if role in ("hunter", "cindaku"):
+            w = self.strike_wait()
+            if w > 0:
+                return "Belum bisa %s. Tunggu %d detik lagi." % ("menembak" if role == "hunter" else "menerkam", int(w + 0.99))
+            p = self.team_used()
+            if p:
+                return "%s sudah menerkam malam ini. Satu terkaman per malam untuk semua Cindaku." % self.name(p)
+        return ""
+
     def can_use(self):
         return (self.phase == "night" and self.alive(self.me) and self.ability is not None
-                and self.me not in self.uses and not self._pending)
+                and self.me not in self.uses and not self._pending and not self.use_block())
 
     def used(self):
-        return self.me in self.uses or bool(self._pending)
+        return self.me in self.uses or bool(self._pending) or bool(self.team_used())
+
+    def dusk_left(self, now=None):
+        """Sisa detik sebelum malam tiba bila fase sekarang langsung disusul malam (voting, atau siang Hari ke-1)."""
+        if self.phase == "vote" or (self.phase == "day" and self.cycle == 1):
+            return self.time_left(now)
+        return None
 
     def can_vote(self):
         return self.phase == "vote" and self.alive(self.me) and self.me not in self.voted and not self._pending
@@ -354,6 +401,11 @@ class GameFlow:
     def use(self, target_uid):
         """Pakai kemampuan malam pada `target_uid`. Return (berhasil_dikirim, pesan)."""
         if not self.can_use():
+            if not self.alive(self.me):
+                return False, "Hantu tidak bisa memakai kemampuan."
+            block = self.use_block()
+            if block and self.me not in self.uses and not self._pending:
+                return False, block
             return False, "Kemampuanmu sudah dipakai malam ini." if self.used() else "Belum bisa dipakai."
         ok, why = self.can_target(target_uid)
         if not ok:
@@ -470,6 +522,10 @@ class GameFlow:
         self.pub_dead |= set(gone)          # hanya yang keluar yang diumumkan (kematian malam tetap disimpan sampai subuh)
         win = self._check_win()
         if win:
+            if h["phase"] == "night" and h["night_dead"]:
+                # game berakhir di tengah malam: umumkan dulu korban malam ini (seperti subuh) sebelum layar akhir
+                h["dawn"] = {"cycle": h["cycle"], "dead": list(h["night_dead"])}
+                self.pub_dead = set(self.dead)
             self._h_over(win)
         h["dirty"] = True
 
@@ -481,9 +537,7 @@ class GameFlow:
             self._h_skip_check(now)
         if h["phase"] == "day" and now >= h["deadline"]:
             h["skip"] = None
-            h["phase"], h["votes"] = "vote", {}
-            h["deadline"] = now + VOTE_SECONDS
-            h["dirty"] = True
+            self._h_end_day(now)
         elif ph == "vote" and h["veto"]:
             v = h["veto"]
             if now >= h["deadline"] or v["m"] in self.dead or v["m"] in self.quit:
@@ -542,8 +596,7 @@ class GameFlow:
         n = len(alive)
         if len(sk["yes"]) * 2 > n:
             h["skip"] = None
-            h["phase"], h["votes"] = "vote", {}
-            h["deadline"] = now + VOTE_SECONDS
+            self._h_end_day(now)
         elif now >= sk["dl"] or (n - len(sk["no"])) * 2 <= n:
             h["skip"] = None
         else:
@@ -570,10 +623,24 @@ class GameFlow:
         if win:
             self._h_over(win)
         else:
-            h["phase"], h["uses"], h["protect"], h["night_dead"] = "night", {}, [], []
-            h["deadline"] = now + NIGHT_SECONDS
-            self.quests.new_night(h["cycle"], self._quest_uids(), self.host, h["fire"])
+            self._h_start_night(now)
         h["dirty"] = True
+
+    def _h_end_day(self, now):
+        """Siang selesai: Hari ke-1 langsung ke malam (belum ada informasi untuk voting), hari lain ke voting."""
+        h = self._h
+        if h["cycle"] == 1:
+            self._h_start_night(now)
+        else:
+            h["phase"], h["votes"] = "vote", {}
+            h["deadline"] = now + VOTE_SECONDS
+        h["dirty"] = True
+
+    def _h_start_night(self, now):
+        h = self._h
+        h["phase"], h["uses"], h["protect"], h["night_dead"] = "night", {}, [], []
+        h["deadline"] = now + NIGHT_SECONDS
+        self.quests.new_night(h["cycle"], self._quest_uids(), self.host, h["fire"])
 
     def _h_dawn(self, now):
         h = self._h
@@ -643,16 +710,29 @@ class GameFlow:
             if h["phase"] != "vote" or uid in h["votes"]:
                 return
             if target and (target not in self.roles or target in self.dead or target == uid):
+                self._h_reject(uid, ev, "Pemain itu sudah tidak ada. Pilih lagi.")
                 return
             h["votes"][uid] = target
+            h["rj"].pop(uid, None)
             h["dirty"] = True
             return
         # kemampuan malam
         if h["phase"] != "night" or role not in ABILITIES or uid in h["uses"]:
             return
-        ok, _ = self._valid_target(role, uid, target)
+        ok, why = self._valid_target(role, uid, target)
+        elapsed = NIGHT_SECONDS - (h["deadline"] - now)
+        if ok and role == "bodyguard" and elapsed >= PROTECT_SECONDS + 1.0:
+            ok, why = False, "Terlambat! Perlindungan hanya bisa dipilih di awal malam."
+        elif ok and role in ("hunter", "cindaku") and elapsed < PROTECT_SECONDS + 1.0:
+            ok, why = False, "Belum bisa menyerang di awal malam. Coba lagi sebentar."
+        elif ok and role == "cindaku":
+            mate = next((u for u in h["uses"] if self.roles.get(u) == "cindaku"), None)
+            if mate:
+                ok, why = False, "%s sudah menerkam malam ini. Satu terkaman per malam untuk semua Cindaku." % self.name(mate)
         if not ok:
+            self._h_reject(uid, ev, why)
             return
+        h["rj"].pop(uid, None)
         res = {"role": role, "target": target, "ok": True}
         if role == "bodyguard":
             if target not in h["protect"]:
@@ -669,6 +749,14 @@ class GameFlow:
                     self._stat(uid, "kill")
         h["uses"][uid] = res
         h["dirty"] = True
+
+    def _h_reject(self, uid, ev, why):
+        """Aksi ditolak host: kabari pengirim lewat snapshot supaya tombolnya tidak macet menunggu."""
+        h = self._h
+        rj = [ev["e"], h["cycle"], str(ev.get("target")), why]
+        if h["rj"].get(uid) != rj:
+            h["rj"][uid] = rj
+            h["dirty"] = True
 
     def _stat(self, uid, key, n=1):
         st = self._h["stats"].setdefault(str(uid), {})
@@ -700,7 +788,7 @@ class GameFlow:
                 "veto": ({"t": h["veto"]["t"], "m": h["veto"]["m"], "tl": h["veto"]["tl"], "need": h["veto"]["need"]}
                          if h["veto"] else None), "mu": h["mayor_used"],
                 "sk": ({"by": h["skip"]["by"], "yes": list(h["skip"]["yes"]), "no": list(h["skip"]["no"]),
-                        "left": max(0.0, h["skip"]["dl"] - now)} if h["skip"] else None), "skc": h["skip_cycle"],
+                        "left": max(0.0, h["skip"]["dl"] - now)} if h["skip"] else None), "skc": h["skip_cycle"], "rj": h["rj"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -758,7 +846,7 @@ class GameFlow:
         self.mayor_used = bool(snap.get("mu"))
         was_skip, self.skip = self.skip, snap.get("sk")
         if was_skip and not self.skip and old_phase == "day":
-            self.effects.append(("skip_result", snap.get("phase") == "vote"))
+            self.effects.append(("skip_result", snap.get("phase") in ("vote", "night")))
         self.skip_used = int(snap.get("skc", 0))
         self.win = snap.get("win")
         self._hs = snap.get("hs") or {}
@@ -783,6 +871,14 @@ class GameFlow:
         else:
             self._qfx_seen, self._qpct, self._qsab = set(), 0, 0
 
+        # hasil voting DULU (sebelum efek kematian & malam), supaya dialognya tampil lebih dulu dari pengantar malam
+        if self.veto and self.phase == "vote" and self._seen_veto < self.cycle:
+            self._seen_veto = self.cycle
+            self.effects.append(("veto_ask" if self.veto["m"] == self.me else "veto_wait", self.veto["t"]))
+        if self.vres and self.vres.get("cycle", 0) > self._seen_vres:
+            self._seen_vres = self.vres["cycle"]
+            self.effects.append(("vote_result", self.vres))
+
         new_dead = set(snap.get("dead", []))
         newly = new_dead - self._announced_dead
         self._announced_dead |= new_dead
@@ -802,12 +898,6 @@ class GameFlow:
         if self.skip and self.phase == "day" and self._skip_seen < self.cycle:
             self._skip_seen = self.cycle
             self.effects.append(("skip_ask", self.skip["by"]))
-        if self.veto and self.phase == "vote" and self._seen_veto < self.cycle:
-            self._seen_veto = self.cycle
-            self.effects.append(("veto_ask" if self.veto["m"] == self.me else "veto_wait", self.veto["t"]))
-        if self.vres and self.vres.get("cycle", 0) > self._seen_vres:
-            self._seen_vres = self.vres["cycle"]
-            self.effects.append(("vote_result", self.vres))
         if self.phase == "over" and self.win and not self._seen_over:
             self._seen_over = True
             if self.dawn and self.dawn.get("cycle", 0) > self._seen_dawn:
@@ -823,3 +913,13 @@ class GameFlow:
             self.effects.append(("use_result", dict(mine)))
         if self.me in self.voted and self._pending and self._pending[0] == "vote":
             self._pending = None
+        # aksiku ditolak host -> lepas tunggu & beri tahu alasannya
+        rj = (snap.get("rj") or {}).get(self.me)
+        if rj and self._pending and list(self._pending) == list(rj[:3]):
+            self._pending = None
+            self.effects.append(("rejected", rj[3]))
+        # Cindaku: rekan sudah menerkam -> jatahku malam ini habis
+        mate = self.team_used()
+        if mate and self.me not in self.uses and self._seen_team < self.cycle:
+            self._seen_team = self.cycle
+            self.effects.append(("team_used", mate))

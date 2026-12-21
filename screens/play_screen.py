@@ -89,6 +89,8 @@ async def run_play(screen, ctx):
     chat_prompt = False                     # kotak input chat HTML (HP) sedang terbuka
     picker_kind = None                      # "use" (kemampuan malam) / "vote"
     over_ui = None                          # layar akhir (pemenang) setelah game selesai
+    over_pending = False                    # game selesai, layar akhir menunggu dialog terakhir (hasil voting/subuh) ditutup
+    guard_prompted = 0                      # malam ke berapa daftar Hansip sudah dibuka otomatis
     banner = ("", 0.0)                      # (teks besar "Malam ke-2", waktu mulai)
     ghost_imgs = {}                         # cache gambar transparan untuk hantu
     prologue_done = False
@@ -139,12 +141,15 @@ async def run_play(screen, ctx):
     hud.menu.sound_cb = toggle_sound
     hud.menu.sound_label = lambda: "Suara: Mati" if AUDIO.mute else "Suara: Nyala"
     hud.menu.skip_ok = lambda: bool(flow and flow.can_propose_skip())
+    def skip_word():
+        return "malam" if (flow and flow.cycle == 1) else "voting"       # Hari ke-1 tanpa voting: langsung malam
+    hud.menu.skip_text = lambda: "Percepat %s" % skip_word().capitalize()
 
     def propose_skip():
         if flow and flow.propose_skip():
             hud.menu.say("Usulanmu dikirim ke semua pemain.", 2.5)
         else:
-            hud.menu.say("Usul percepat voting tidak tersedia sekarang.", 2.5)
+            hud.menu.say("Usul percepat %s tidak tersedia sekarang." % skip_word(), 2.5)
     hud.menu.skip_cb = propose_skip
     hud.menu.quality_label = lambda: "Grafis: %s" % ("Rendah" if ctx.get("quality") == "low" else "Normal")
     hud.begin()
@@ -250,8 +255,15 @@ async def run_play(screen, ctx):
                 hud.menu.say("Kamu sudah memberi suara." if flow.has_voted() else "Hantu tidak bisa voting.")
                 return None
             return night_ui.PickList("Pilih yang ingin kamu keluarkan", flow.vote_list() + [("", "Lewati (tidak memilih)")])
+        if not flow.alive(my_uid):
+            hud.menu.say("Hantu tidak bisa memakai kemampuan.")
+            return None
+        if flow.ability is None:
+            hud.menu.say("Peranmu tidak punya kemampuan malam.")
+            return None
         if not flow.can_use():
-            hud.menu.say("Kemampuanmu sudah dipakai malam ini." if flow.used() else "Peranmu tidak punya kemampuan malam.")
+            block = flow.use_block()
+            hud.menu.say(block if (block and not flow.used()) or flow.team_used() else "Kemampuanmu sudah dipakai malam ini.", 3.0)
             return None
         if flow.ability == "pick":
             title = "Pilih yang ingin kamu %s" % ("lindungi" if flow.my_role == "bodyguard" else "terawang")
@@ -468,6 +480,8 @@ async def run_play(screen, ctx):
                                 force_to = "village"
                 elif kind == "day":
                     banner = ("Hari ke-%d" % eff[1], now)
+                    if eff[1] == 1:
+                        hud.menu.say("Hari pertama: belum ada voting. Kenali para warga sebelum malam tiba.", 5.0)
                     if effective_scene() != "village" and not player.ghost:
                         force_to = "village"                 # siang: semua keluar rumah (jangan sampai ada yang terjebak)
                 elif kind == "vote":
@@ -481,14 +495,17 @@ async def run_play(screen, ctx):
                     if eff[1] == my_uid:
                         pass
                     elif flow.can_answer_skip() and not player.ghost and picker is None:
-                        picker, picker_kind = night_ui.PickList("%s mengusulkan mempercepat voting. Setuju?" % flow.name(eff[1]),
+                        picker, picker_kind = night_ui.PickList("%s mengusulkan mempercepat %s. Setuju?" % (flow.name(eff[1]), skip_word()),
                                                                 [("yes", "Setuju"), ("no", "Tidak")]), "skip"
                     else:
-                        hud.menu.say("%s mengusulkan mempercepat voting." % flow.name(eff[1]), 4.0)
+                        hud.menu.say("%s mengusulkan mempercepat %s." % (flow.name(eff[1]), skip_word()), 4.0)
                 elif kind == "skip_result":
                     if picker_kind == "skip":
                         picker = None
-                    hud.menu.say("Disetujui! Langsung masuk voting." if eff[1] else "Usul percepat voting ditolak.", 3.5)
+                    if eff[1]:
+                        hud.menu.say("Disetujui! Langsung masuk %s." % ("malam" if flow.phase == "night" else "voting"), 3.5)
+                    else:
+                        hud.menu.say("Usul percepat %s ditolak." % skip_word(), 3.5)
                 elif kind == "vote_result":
                     res = eff[1]
                     picker = None if picker_kind in ("vote", "veto") else picker
@@ -500,17 +517,14 @@ async def run_play(screen, ctx):
                     chat.clear()
                     ctx["game_ad"] = None
                     web_bridge.js_call("cabhikGameAdClear")      # game selesai: room hilang dari daftar, tidak bisa dimasuki lagi
-                    over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
-                    if my_uid not in flow.quit and flow.win:           # XP akun: hanya bila game selesai dan aku tidak keluar
-                        won = flow.win["side"] == XP.team_of(flow.my_role)
-                        over_ui.xp = XP.reward(flow.my_role, won, flow.stats.get(str(my_uid)))
-                        if web_bridge.IS_WEB and flow.gid:
-                            over_ui.xp_state = "wait"
-                            web_bridge.award_xp(flow.gid, over_ui.xp[1], won, over_ui.xp[2])
-                        else:
-                            over_ui.xp_state = "local"
                     picker = None
-                    hud.dialog.idx = len(hud.dialog.lines)        # tutup dialog agar layar akhir bersih
+                    over_pending = True                          # layar akhir tampil setelah dialog terakhir dibaca
+                elif kind == "rejected":
+                    hud.menu.say(eff[1], 3.5)
+                    picker = None if picker_kind in ("use", "vote") else picker
+                elif kind == "team_used":
+                    hud.menu.say("%s sudah menerkam malam ini. Jatah terkaman Cindaku malam ini habis." % flow.name(eff[1]), 4.5)
+                    picker = None if picker_kind == "use" else picker
                 elif kind == "veto_ask":
                     picker, picker_kind = veto_picker(eff[1]), "veto"
                 elif kind == "veto_wait":
@@ -552,6 +566,27 @@ async def run_play(screen, ctx):
                     else:
                         hud.menu.say(night_ui.result_text(res, flow.name(res["target"])), 3.5)
             player.set_ghost(not flow.alive(my_uid))
+            if over_pending and not hud.dialog.active and over_ui is None:
+                over_pending = False
+                hud.menu.open = False
+                over_ui = night_ui.GameOver(flow, {k: v["name"] for k, v in R.ROLES.items()})
+                if my_uid not in flow.quit and flow.win:           # XP akun: hanya bila game selesai dan aku tidak keluar
+                    won = flow.win["side"] == XP.team_of(flow.my_role)
+                    over_ui.xp = XP.reward(flow.my_role, won, flow.stats.get(str(my_uid)))
+                    if web_bridge.IS_WEB and flow.gid:
+                        over_ui.xp_state = "wait"
+                        web_bridge.award_xp(flow.gid, over_ui.xp[1], won, over_ui.xp[2])
+                    else:
+                        over_ui.xp_state = "local"
+            # Hansip wajib memilih di awal malam: daftar dibuka otomatis, ditutup bila waktunya habis
+            if flow.my_role == "bodyguard" and flow.phase == "night":
+                if (flow.can_use() and guard_prompted < flow.cycle and picker is None and not hud.blocking
+                        and fade is None and over_ui is None):
+                    guard_prompted = flow.cycle
+                    picker, picker_kind = do_action(), "use"
+                elif picker is not None and picker_kind == "use" and flow.protect_left() <= 0 and not flow.used():
+                    picker = None
+                    hud.menu.say("Waktu memilih perlindungan habis.", 3.0)
             if flow.quit != quit_seen:                          # ada yang keluar: perbarui iklan room
                 quit_seen = set(flow.quit)
                 advertise_state()
@@ -795,7 +830,7 @@ async def run_play(screen, ctx):
         # --- Suasana malam: peta dikalikan warna biru gelap (halus naik/turun)
         vis_tint = None
         if flow:
-            left = flow.vote_left()
+            left = flow.dusk_left()
             if flow.is_night:
                 goal = 1.0
             elif left is not None and left <= gf.COUNTDOWN_FROM:
@@ -844,8 +879,9 @@ async def run_play(screen, ctx):
 
         if flow and flow.started:
             night_ui.draw_clock(screen, flow)
-            if flow.phase == "vote":
+            if flow.dusk_left() is not None:
                 night_ui.draw_countdown(screen, flow, scene == "village")
+            if flow.phase == "vote":
                 if not player.ghost:
                     night_ui.draw_action_button(screen, None, flow.can_vote(), flow.has_voted(), label="Voting [E]")
             elif flow.phase == "night":
@@ -853,7 +889,15 @@ async def run_play(screen, ctx):
                     night_ui.draw_hint(screen, "Kamu hantu: melayang bebas, hanya sesama hantu yang bisa melihatmu")
                 else:
                     if flow.ability:
-                        night_ui.draw_action_button(screen, flow.my_role, flow.can_use(), flow.used())
+                        lbl = None
+                        if not flow.used():
+                            act = night_ui.ACTION_LABEL.get(flow.my_role, "Aksi")
+                            if flow.my_role == "bodyguard":
+                                pl = flow.protect_left()
+                                lbl = ("%s [E] %d" % (act, int(pl + 0.99))) if pl > 0 else "Waktu habis"
+                            elif flow.strike_wait() > 0:
+                                lbl = "%s (%d)" % (act, int(flow.strike_wait() + 0.99))
+                        night_ui.draw_action_button(screen, flow.my_role, flow.can_use(), flow.used(), label=lbl)
                     if scene != "village":
                         night_ui.draw_hint(screen, "Malam hari. Keluar lewat pintu untuk beraksi, atau bersembunyi di sini.")
             if web_bridge.net_state() == "reconnecting":
