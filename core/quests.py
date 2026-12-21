@@ -71,15 +71,16 @@ VISION_FIRE_BONUS = 58     # tambahan jari-jari pandang (px) saat api unggun men
 # ======================================================================
 # Titik quest (posisi)
 # ======================================================================
-def load_points(base_dir, map_objects=None):
+def load_points(base_dir, map_objects=None, fname="quest_points.json"):
     """{jenis: [(x, y), ...]} dari object layer "Quest" di Tiled (bila ada), jika tidak dari
-    assets/maps/quest_points.json. Kosong bila tak satu pun ada (quest dimatikan, game tetap jalan)."""
+    assets/maps/<fname> (file titik quest peta itu, lihat core/maps.py). Kosong bila tak satu pun ada
+    (quest dimatikan, game tetap jalan)."""
     pts = {}
     for kind, x, y in (map_objects or []):
         pts.setdefault(str(kind).strip().lower(), []).append((int(x), int(y)))
     if pts:
         return pts
-    path = os.path.join(base_dir, "assets", "maps", "quest_points.json")
+    path = os.path.join(base_dir, "assets", "maps", fname)
     try:
         with open(path, "r", encoding="utf-8") as f:
             raw = json.load(f)

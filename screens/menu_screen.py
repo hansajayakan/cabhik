@@ -11,8 +11,9 @@ Semua dialog digambar DI ATAS menu utama (bukan layar baru), mirip menu
 multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
 saat jendela browser di-resize.
 """
-BUILD_VERSION = "2026-12-21-b"
+BUILD_VERSION = "2026-12-21-c"
 import asyncio
+import os
 import re
 import random
 import time
@@ -33,6 +34,9 @@ from core.network import NetworkManager
 from core.player import Player
 from core.houses import HouseRegistry
 from core.gameflow import GameFlow
+from core import maps
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SUPABASE_URL = "https://ckfhopanlonbqppseoqt.supabase.co"
 SUPABASE_KEY = "sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW"
@@ -62,6 +66,8 @@ class MenuScreen:
 
         self.create_name = ui.TextField("", max_len=20)
         self.create_max = 6
+        self.create_map = maps.valid_id(web_bridge.pref_get("map", maps.DEFAULT_ID))    # peta pilihan host
+        self._map_img = {}            # (id, sisi) -> Surface pratinjau peta
 
         self.role_cfg = R.default_config()   # konfigurasi role (diatur host)
 
@@ -257,7 +263,9 @@ class MenuScreen:
             return
         code = make_code(r.get("code") for r in self.rooms)
         room = {"code": code, "name": name, "host": self.username,
-                "host_id": self.user_id, "max": self.create_max}
+                "host_id": self.user_id, "max": self.create_max, "map": self.create_map}
+        web_bridge.pref_set("map", self.create_map)
+        maps.preload(self.ctx, self.create_map, BASE_DIR)      # mulai memuat peta sejak di lobby
         self.lobby.create_room(room)
         self.role_cfg = R.default_config()
         self.lobby.set_config(self.role_cfg)     # umumkan konfigurasi role awal
@@ -280,6 +288,7 @@ class MenuScreen:
             self._say("Game ini sudah selesai.", ui.YELLOW, 3.0)
             return
         self.room = dict(room)
+        maps.preload(self.ctx, room.get("map"), BASE_DIR)
         self.start_names = room.get("names") or {}
         self.rejoin = True
         self.pending_start = (roles, room["code"])
@@ -292,6 +301,7 @@ class MenuScreen:
             self._say("Room sudah penuh!", ui.RED)
             return
         self.lobby.join_room(room)
+        maps.preload(self.ctx, room.get("map"), BASE_DIR)      # peta room ini dimuat selagi menunggu Start
         self.room = dict(room)
         self.connected = False
         self.my_ready = False
@@ -443,6 +453,10 @@ class MenuScreen:
             self._set_role(name.split(":", 1)[1], -1)
         elif name.startswith("role_plus:"):
             self._set_role(name.split(":", 1)[1], +1)
+        elif name in ("map_prev", "map_next"):
+            ids = [m["id"] for m in maps.MAPS]
+            i = ids.index(maps.valid_id(self.create_map))
+            self.create_map = ids[(i + (1 if name == "map_next" else -1)) % len(ids)]
         elif name == "max_minus":
             self.create_max = max(self._min_create(), self.create_max - 1)
         elif name == "max_plus":
@@ -734,7 +748,7 @@ class MenuScreen:
             right_w = int(110 * u)
             name = ui.clip_text(room.get("name", "?"), k, row.right - tx - right_w - px * 2)
             ui.draw_text(screen, name, k, ui.WHITE, (tx, row.y + px * 2))
-            info = ui.clip_text(f"Host: {room.get('host', '?')}  |  Kode: {room.get('code', '?')}",
+            info = ui.clip_text(f"Host: {room.get('host', '?')}  |  {maps.get(room.get('map'))['name']}  |  Kode: {room.get('code', '?')}",
                                 ks, row.right - tx - right_w - px * 2)
             ui.draw_text(screen, info, ks, ui.GRAY, (tx, row.y + px * 3 + th))
             ui.draw_text(screen, f"{room.get('count', 0)}/{room.get('max', MAX_PLAYERS_LIMIT)}", k,
@@ -1041,9 +1055,56 @@ class MenuScreen:
         self._footer_buttons(screen, footer, [("set_close", "Tutup", True, None)])
 
     # ---- dialog: buat room
+    def _map_preview(self, map_id, side):
+        """Gambar pratinjau peta (assets/maps/previews), diperbesar/diperkecil pas ke kotak `side`."""
+        key = (map_id, side)
+        img = self._map_img.get(key)
+        if img is None:
+            try:
+                raw = pygame.image.load(os.path.join(BASE_DIR, "assets", "maps", maps.get(map_id)["preview"]))
+                img = pygame.transform.smoothscale(raw, (side, side))
+            except (pygame.error, FileNotFoundError, OSError):
+                img = pygame.Surface((side, side))
+                img.fill((40, 34, 30))
+            self._map_img = {k_: v for k_, v in self._map_img.items() if k_[0] != map_id}
+            self._map_img[key] = img
+        return img
+
+    def _draw_map_picker(self, screen, box):
+        """Pilih peta: [<] nama [>], pratinjau besar, keterangan singkat."""
+        u, k, ks, px = self.m
+        th = ui.text_h(k)
+        entry = maps.get(self.create_map)
+        x, y, w = box.x, box.y, box.w
+        ui.draw_text(screen, "Peta", k, ui.GRAY, (x, y))
+        y += th + int(8 * u)
+        sq = int(42 * u)
+        many = len(maps.MAPS) > 1
+        prev_r, next_r = pygame.Rect(x, y, sq, sq), pygame.Rect(x + w - sq, y, sq, sq)
+        ui.draw_mc_button(screen, prev_r, "<", k, hover=self._hover("map_prev") and many, enabled=many)
+        ui.draw_mc_button(screen, next_r, ">", k, hover=self._hover("map_next") and many, enabled=many)
+        self._reg("map_prev", prev_r, many)
+        self._reg("map_next", next_r, many)
+        ui.draw_text(screen, ui.clip_text(entry["name"], k, next_r.x - prev_r.right - px * 4), k, ui.YELLOW,
+                     ((prev_r.right + next_r.x) // 2, prev_r.centery), "center")
+        y += sq + int(10 * u)
+        desc = play_wrap(entry.get("desc", ""), ks, w)[:2]
+        desc_h = len(desc) * (ui.text_h(ks) + int(4 * u))
+        side = min(w, box.bottom - y - desc_h - int(8 * u))
+        if side >= int(48 * u):
+            img = self._map_preview(entry["id"], side)
+            r = img.get_rect(midtop=(box.centerx, y))
+            pygame.draw.rect(screen, ui.OUTLINE, r.inflate(px * 2, px * 2))
+            screen.blit(img, r)
+            pygame.draw.rect(screen, ui.GOLD, r.inflate(px * 2, px * 2), max(2, px // 2))
+            y = r.bottom + int(8 * u)
+        for line in desc:
+            ui.draw_text(screen, line, ks, ui.GRAY, (box.centerx, y), "midtop")
+            y += ui.text_h(ks) + int(4 * u)
+
     def _draw_create(self, screen, W, H):
         u, k, ks, px = self.m
-        rect = self._dialog_rect(W, H, 520, 380)
+        rect = self._dialog_rect(W, H, 820, 470)
         th = ui.text_h(k)
         header_h = th + int(30 * u)
         footer_h = int(38 * u) + int(28 * u)
@@ -1051,9 +1112,15 @@ class MenuScreen:
         ui.draw_text(screen, "Create Room", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
 
         pad = int(20 * u)
-        x = area.x + pad
-        w = area.w - pad * 2
-        y = area.y + pad
+        inner = area.inflate(-pad * 2, -pad * 2)
+        two = inner.w >= int(600 * u)                     # layar lebar: pengaturan kiri, peta kanan
+        if two:
+            lw = int(inner.w * 0.44)
+            left = pygame.Rect(inner.x, inner.y, lw, inner.h)
+            right = pygame.Rect(left.right + pad, inner.y, inner.right - left.right - pad, inner.h)
+        else:
+            left = inner
+        x, w, y = left.x, left.w, left.y
         ui.draw_text(screen, "Nama Room", k, ui.GRAY, (x, y))
         y += th + int(8 * u)
         self.create_name.draw(screen, pygame.Rect(x, y, w, int(42 * u)), k)
@@ -1071,6 +1138,11 @@ class MenuScreen:
         self._reg("max_minus", minus, self.create_max > self._min_create())
         self._reg("max_plus", plus, self.create_max < MAX_PLAYERS_LIMIT)
         ui.draw_text(screen, str(self.create_max), k, ui.WHITE, ((minus.right + plus.x) // 2, minus.centery), "center")
+        y += sq + int(26 * u)
+
+        if not two:
+            right = pygame.Rect(x, y, w, inner.bottom - y)
+        self._draw_map_picker(screen, right)
 
         self._footer_buttons(screen, footer, [
             ("create_ok", "Create", True, ui.GREEN),
@@ -1089,7 +1161,8 @@ class MenuScreen:
         title = ui.clip_text(room.get("name", "Room"), k, rect.w - px * 8)
         ui.draw_text(screen, title, k, ui.WHITE, (rect.centerx, rect.y + int(14 * u)), "midtop")
         count = len(self.members)
-        ui.draw_text(screen, f"Kode Room: {room.get('code', '-----')}   Pemain: {count}/{room.get('max', '?')}",
+        ui.draw_text(screen, ui.clip_text(f"Kode: {room.get('code', '-----')}   Pemain: {count}/{room.get('max', '?')}   "
+                                          f"Peta: {maps.get(room.get('map'))['name']}", k, rect.w - px * 8),
                      k, ui.YELLOW, (rect.centerx, rect.y + int(14 * u) + th + int(10 * u)), "midtop")
         cfg = self._shown_cfg()
         if cfg is not None and count:
@@ -1239,11 +1312,31 @@ class MenuScreen:
         screen.blit(surf, surf.get_rect(center=box.center))
 
 
+def _draw_loading(map_name):
+    """Layar 'Memuat peta...' selagi peta room dimuat (biasanya sudah dimuat sejak di lobby)."""
+    screen = pygame.display.get_surface()
+    if screen is None:
+        return
+    W, H = screen.get_size()
+    u = max(0.75, min(2.0, min(W / 800.0, H / 600.0)))
+    k = max(1, round(u * 2))
+    ui.draw_dim(screen, 200)
+    ui.draw_text(screen, "Memuat peta %s..." % map_name, k, ui.WHITE, (W // 2, H // 2), "center")
+    pygame.display.flip()
+
+
 async def _begin_game(menu, ctx, lobby, username, user_id):
     roles, code = menu.pending_start
     role = roles.get(user_id, "villager")
-    web_bridge.log("run_menu: mulai game, room", code, "role", role)
+    map_id = maps.valid_id((menu.room or {}).get("map"))
+    web_bridge.log("run_menu: mulai game, room", code, "role", role, "peta", map_id)
     lobby.finish()
+    if ctx.get("map_id") != map_id or ctx.get("game_map") is None:
+        _draw_loading(maps.get(map_id)["name"])
+    if not await maps.use(ctx, map_id, BASE_DIR):
+        ctx["menu_toast"] = "Gagal memuat peta. Coba lagi."
+        menu.pending_start = None
+        return
 
     network = NetworkManager(SUPABASE_URL, SUPABASE_KEY, room_id=code)
     network.my_id = f"user_{username}"
@@ -1274,7 +1367,7 @@ async def _begin_game(menu, ctx, lobby, username, user_id):
     room = menu.room or {}
     ad = {"code": code, "name": room.get("name", "Room"), "host": room.get("host", ""),
           "host_id": host_id, "max": room.get("max", len(roles)), "count": len(roles),
-          "started": True, "roles": roles, "names": names, "left": list(room.get("left") or []), "ts": int(time.time() * 1000)}
+          "started": True, "roles": roles, "names": names, "map": map_id, "left": list(room.get("left") or []), "ts": int(time.time() * 1000)}
     ctx["game_ad"] = ad
     lobby.advertise_game(ad)
 

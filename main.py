@@ -5,9 +5,9 @@ import traceback
 
 import pygame
 
-from core.camera import Camera
 from core import web_bridge
 from core import audio
+from core import maps
 from core.tilemap import load_map_async
 
 # Import layar-layar
@@ -22,34 +22,26 @@ pygame.display.set_caption("Kartu Hantu Nusantara (CABHIK)")
 SUPABASE_URL = "https://ckfhopanlonbqppseoqt.supabase.co"
 SUPABASE_KEY = "sb_publishable_Xg6yvPiOqr7GRbtYLApeUQ_Z9U9RkhW"
 
-MAP_FILE = "Cindaku_Village.tmx"
-HOUSE_FILE = "House1.5.tmx"       # peta dalam rumah (satu template untuk semua rumah)
 
 
 async def main():
     global screen
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    map_path = os.path.join(base_dir, 'assets', 'maps', MAP_FILE)
 
     # Peta dimuat di latar belakang selama pemain masih di layar login,
-    # jadi tidak ada layar yang membeku. Harus selesai sebelum masuk menu/game.
-    map_task = asyncio.ensure_future(load_map_async(map_path))
-    house_task = asyncio.ensure_future(load_map_async(os.path.join(base_dir, 'assets', 'maps', HOUSE_FILE)))
+    # jadi tidak ada layar yang membeku. Peta desa bawaan + peta dalam rumah (sama untuk semua peta desa).
+    # Peta desa lain (dipilih host saat Create Room) dimuat saat masuk lobby -- lihat core/maps.py.
+    house_task = asyncio.ensure_future(load_map_async(os.path.join(base_dir, 'assets', 'maps', maps.HOUSE_FILE)))
 
     async def ensure_map():
-        if ctx.get("game_map") is not None:
-            return True
         try:
-            game_map = await map_task
-            house_map = await house_task
+            if ctx.get("house_map") is None:
+                ctx["house_map"] = await house_task
+            if ctx.get("game_map") is None:
+                return await maps.use(ctx, ctx.get("map_id") or maps.DEFAULT_ID, base_dir)
         except Exception:
             web_bridge.log("Gagal memuat map:\n" + traceback.format_exc())
             return False
-        ctx["game_map"] = game_map
-        ctx["house_map"] = house_map
-        ctx["camera"] = Camera(game_map.width, game_map.height)
-        ctx["obstacles"] = game_map.obstacles
-        ctx["map_width"], ctx["map_height"] = game_map.width, game_map.height
         return True
 
     # PENTING: Gunakan dynamic import agar Pygbag tidak ikut mendownload pydantic/supabase ke web
@@ -79,6 +71,7 @@ async def main():
     }
 
     audio.AUDIO.init()
+    maps.preload(ctx, maps.DEFAULT_ID, base_dir)
 
     # Router perpindahan layar
     while ctx["state"] != "QUIT":

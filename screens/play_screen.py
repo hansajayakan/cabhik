@@ -13,10 +13,12 @@ from core import gameflow as gf
 from core import roles as R
 from core import quests as Q
 from core import xp as XP
+from core import maps as MAPS
 from core.audio import AUDIO
 from core import quest_ui
 from core.player import jump_z, JUMP_DUR
 from core.touch_controls import TouchControls
+from core.houses import NightShelter
 
 
 async def _leave_game(ctx, network, player):
@@ -91,6 +93,7 @@ async def run_play(screen, ctx):
     over_ui = None                          # layar akhir (pemenang) setelah game selesai
     over_pending = False                    # game selesai, layar akhir menunggu dialog terakhir (hasil voting/subuh) ditutup
     guard_prompted = 0                      # malam ke berapa daftar Hansip sudah dibuka otomatis
+    shelter = NightShelter()                # malam: batas waktu bersembunyi di rumah
     banner = ("", 0.0)                      # (teks besar "Malam ke-2", waktu mulai)
     ghost_imgs = {}                         # cache gambar transparan untuk hantu
     prologue_done = False
@@ -164,7 +167,8 @@ async def run_play(screen, ctx):
             web_bridge.log("minimap gagal:", e)
     chat = hud_extra.ChatBox()
     qui = quest_ui.QuestUI(base_dir)
-    qpoints = Q.load_points(base_dir, getattr(ctx["game_map"], "quest_objects", None))
+    qpoints = Q.load_points(base_dir, getattr(ctx["game_map"], "quest_objects", None),
+                            MAPS.get(ctx.get("map_id"))["quests"])              # titik quest milik peta room ini
     touch = ctx.get("touch")
     if touch is None:
         touch = ctx["touch"] = TouchControls(web_bridge.is_touch_device())
@@ -538,7 +542,7 @@ async def run_play(screen, ctx):
                     if player.ghost:
                         hud.menu.say("Malam tiba. Saksikan para warga dari balik bayangan.", 3.5)
                     else:
-                        hud.say(night_ui.night_intro(flow.my_role))
+                        hud.say(night_ui.night_intro(flow.my_role, first=eff[1] == 1))
                         if effective_scene() == "village" and my_house and maps["house"] is not None:
                             force_to = "house"
                 elif kind == "dawn":
@@ -608,6 +612,11 @@ async def run_play(screen, ctx):
                     web_bridge.log("sunyi %.0f dtk: sambung ulang channel game" % age)
                     web_bridge.game_reconnect()
                     player.last_status = None                    # kirim posisi segera setelah tersambung
+            # rumah hanya aman sebentar tiap malam: jatah habis -> keluar, pintu terkunci sampai pagi
+            if shelter.update(flow.phase == "night" and not player.ghost, flow.cycle, scene.startswith("house"),
+                              flow.strike_wait() <= 0, dt):
+                force_to = "village"
+                hud.menu.say("Kamu tidak bisa terus bersembunyi! Pintu rumahmu terkunci sampai pagi.", 4.5)
             if force_to and fade is None:
                 target = "house:%s" % my_house if force_to == "house" else "village"
                 if target != scene:
@@ -679,6 +688,8 @@ async def run_play(screen, ctx):
                     ok, why = houses.can_enter(my_uid, hit_house) if houses else (False, "Ini bukan rumahmu.")
                     if ok and maps["house"] is None:
                         ok, why = False, "Rumah belum siap."
+                    if ok and flow and flow.phase == "night" and shelter.locked():
+                        ok, why = False, "Pintu rumahmu terkunci sampai pagi."
                     if ok:
                         fade, armed = {"phase": "out", "t": 0.0, "target": "house:%s" % my_house}, False
                     elif now >= deny_until:
@@ -778,10 +789,9 @@ async def run_play(screen, ctx):
 
                 if other_ghost:
                     draw_img = ghostify(draw_img)
-                # malam: nama pemain lain disembunyikan (kecuali sesama Cindaku, atau aku hantu)
-                show_tag = (not dark_view and not (flow and flow.is_night and not player.ghost)) or player.ghost or (
-                    player.role == "cindaku" and p_data.get("role") == "cindaku")
-                tag = name_tag(str(p_data.get("username") or "Player"), NAME_OTHER) if show_tag else None
+                # nama selalu tampil di atas kepala, juga saat malam (hanya pemain di dalam jangkauan pandang
+                # yang sampai ke sini, jadi nama tidak membocorkan posisi orang di kegelapan)
+                tag = name_tag(str(p_data.get("username") or "Player"), NAME_OTHER)
 
                 # (x, y) yang diterima = titik KAKI pemain itu
                 jt = current_time - p_data.get("jump_t0", -9.0)
@@ -899,7 +909,11 @@ async def run_play(screen, ctx):
                                 lbl = "%s (%d)" % (act, int(flow.strike_wait() + 0.99))
                         night_ui.draw_action_button(screen, flow.my_role, flow.can_use(), flow.used(), label=lbl)
                     if scene != "village":
-                        night_ui.draw_hint(screen, "Malam hari. Keluar lewat pintu untuk beraksi, atau bersembunyi di sini.")
+                        if flow.strike_wait() > 0:
+                            night_ui.draw_hint(screen, "Malam hari. Rumah aman untuk sementara. Keluar lewat pintu untuk beraksi.")
+                        else:
+                            night_ui.draw_hint(screen, "Bersembunyi di rumah: sisa %d dtk, lalu kamu harus keluar."
+                                               % int(shelter.left() + 0.99))
             if web_bridge.net_state() == "reconnecting":
                 night_ui.draw_hint(screen, "Koneksi terputus, menyambung ulang...", row=2)
             if flow.sync_age() > 3.0:

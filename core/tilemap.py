@@ -410,7 +410,8 @@ def _steps(path, scale):
     doors_native = {}        # nomor rumah -> [(x, y, w, h)]
     exits_native = []
     quest_native = []        # (jenis, x, y) px peta asli
-    fire_cells = []          # tile api unggun bawaan (tidak digambar; diganti api quest)
+    fire_cells = []          # tile api unggun bawaan: (x, y, kategori, gid). Kelompok api utama TIDAK digambar
+                             # (diganti api quest); api hiasan lain digambar seperti biasa setelah semua layer.
     marks_native = {}        # jenis -> [(x, y)] px peta asli
 
     def cat_of(name):
@@ -453,13 +454,14 @@ def _steps(path, scale):
                     x, y = (i % lw) * tw + offx, (i // lw) * th + offy
                     ts = tileset_for(g & GID_MASK)
                     tsn = ts.name.lower() if ts is not None else ""
-                    if "bonfire" in tsn or tsn.startswith("fire_"):
-                        fire_cells.append((x, y))                  # api unggun bawaan: dilewati
+                    if ("bonfire" in tsn or tsn.startswith("fire_")) and blend == "normal":
+                        fire_cells.append((x, y, cat or "below", g))     # api unggun bawaan: diputuskan di akhir
                         continue
                     draw_gid(surf, g, x, y)
                     if ts is not None and house is None:
-                        kind = ("water" if ts.is_water else "farm" if tsn == "farm" else "rock" if tsn == "rocks" else
-                                "tree" if "trunk" in lname else
+                        kind = ("water" if (ts.is_water or "river" in lname) else "farm" if tsn == "farm" else
+                                "rock" if tsn == "rocks" else
+                                "tree" if ("trunk" in lname or (lname.startswith("tree") and tsn.startswith("size_"))) else
                                 "veg" if (tsn == "vegetation" and lname.startswith("vegetation")) else None)
                         if kind:
                             marks_native.setdefault(kind, []).append((x + tw / 2.0, y + th / 2.0))
@@ -521,6 +523,32 @@ def _steps(path, scale):
 
     yield from walk(root, 0.0, 0.0, None)
 
+    # ---- api unggun bawaan: kelompok yang paling dekat ke tengah peta = api quest (tidak digambar);
+    #      kelompok lain (api hiasan, mis. di kandang) digambar seperti tile biasa.
+    main_fire = []
+    if fire_cells:
+        left, groups = list(fire_cells), []
+        while left:
+            grp, stack = [], [left.pop()]
+            while stack:
+                c = stack.pop()
+                grp.append(c)
+                near = [o for o in left if abs(o[0] - c[0]) <= tw and abs(o[1] - c[1]) <= th]
+                for o in near:
+                    left.remove(o)
+                stack += near
+            groups.append(grp)
+
+        def dist_center(grp):
+            gx = sum(c[0] for c in grp) / len(grp)
+            gy = sum(c[1] for c in grp) / len(grp)
+            return (gx - W / 2.0) ** 2 + (gy - H / 2.0) ** 2
+        groups.sort(key=dist_center)
+        main_fire = groups[0]
+        for grp in groups[1:]:
+            for x, y, cat_key, g in grp:
+                draw_gid(surfaces[cat_key], g, x, y)
+
     # ---- hasil akhir: scale + convert
     gm.scale = scale
     gm.width, gm.height = int(round(W * scale)), int(round(H * scale))
@@ -554,9 +582,9 @@ def _steps(path, scale):
         return pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left), max(1, math.ceil((y + h) * scale) - top))
     gm.doors = {n: [_scaled(r) for r in rs] for n, rs in sorted(doors_native.items())}
     gm.exits = [_scaled(r) for r in exits_native]
-    if fire_cells:       # kaki api = tengah bawah blok tile api
-        fx = sum(c[0] for c in fire_cells) / len(fire_cells) + tw / 2.0
-        fy = max(c[1] for c in fire_cells) + th
+    if main_fire:        # kaki api = tengah bawah blok tile api
+        fx = sum(c[0] for c in main_fire) / len(main_fire) + tw / 2.0
+        fy = max(c[1] for c in main_fire) + th
         gm.bonfire_spot = (fx * scale, (fy - 4) * scale)
     gm.tile_marks = {k: [(x * scale, y * scale) for x, y in v] for k, v in marks_native.items()}
     gm.quest_objects = [(k, qx * scale, qy * scale) for k, qx, qy in quest_native if k]

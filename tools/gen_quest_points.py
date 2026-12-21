@@ -1,7 +1,8 @@
 """
-Buat assets/maps/quest_points.json (titik quest otomatis). Jalankan dari folder proyek:
-    python tools/gen_quest_points.py
-File peta (.tmx) TIDAK diubah. Hasil bisa Anda edit manual (koordinat px dunia = titik KAKI/tengah titik quest),
+Buat file titik quest otomatis untuk sebuah peta (lihat core/maps.py). Jalankan dari folder proyek:
+    python tools/gen_quest_points.py            # peta bawaan (Desa Cindaku) -> assets/maps/quest_points.json
+    python tools/gen_quest_points.py riverside  # peta lain sesuai id di core/maps.py
+File peta (.tmx) TIDAK diubah. Titik hanya ditaruh di tanah yang BISA DICAPAI pemain dari api unggun. Hasil bisa Anda edit manual (koordinat px dunia = titik KAKI/tengah titik quest),
 atau buat object layer "Quest" di Tiled (nama objek = jenis titik) -- layer itu dipakai bila ada.
 """
 import json
@@ -18,6 +19,8 @@ import pygame  # noqa: E402
 pygame.init()
 pygame.display.set_mode((8, 8))
 from core.tilemap import load_map  # noqa: E402
+from core import maps as M  # noqa: E402
+from core import sprites  # noqa: E402
 
 # jenis: (jumlah, tanda_peta, jarak_maks_ke_tanda). Titik ditaruh di tanah yang BISA DIINJAK dekat tanda
 # (tanda dicatat loader peta: air, batang pohon, sawah, batu, tanaman). Tanpa tanda = acak.
@@ -31,17 +34,42 @@ MARGIN = 20                           # jarak aman dari tabrakan (px dunia)
 MIN_GAP = 70                          # jarak minimum antar titik
 
 
+def reachable(gm, start, step=8):
+    """Sel (x//step, y//step) yang bisa dicapai kaki pemain dari `start` (flood fill dengan hitbox asli)."""
+    hw, hh = sprites.HITBOX_W, sprites.HITBOX_H
+
+    def free(x, y):
+        r = pygame.Rect(0, 0, hw, hh)
+        r.midbottom = (x, y)
+        return r.left >= 0 and r.top >= 0 and r.right <= gm.width and r.bottom <= gm.height and r.collidelist(gm.obstacles) == -1
+    sx, sy = (int(start[0]) // step) * step, (int(start[1]) // step) * step
+    for dy in range(0, 120, step):                         # titik mulai bebas terdekat di bawah api
+        if free(sx, sy + dy):
+            sy += dy
+            break
+    seen, todo = {(sx, sy)}, [(sx, sy)]
+    while todo:
+        x, y = todo.pop()
+        for nx, ny in ((x + step, y), (x - step, y), (x, y + step), (x, y - step)):
+            if (nx, ny) not in seen and free(nx, ny):
+                seen.add((nx, ny))
+                todo.append((nx, ny))
+    return {(x // step, y // step) for x, y in seen}
+
+
 def main():
-    gm = load_map(os.path.join(ROOT, "assets", "maps", "Cindaku_Village.tmx"))
+    entry = M.get(sys.argv[1] if len(sys.argv) > 1 else M.DEFAULT_ID)
+    gm = load_map(os.path.join(ROOT, "assets", "maps", entry["file"]))
     rng = random.Random(20260101)
     doors = [r.inflate(80, 80) for rs in gm.doors.values() for r in rs]
     obs = gm.obstacles
+    reach = reachable(gm, gm.bonfire_spot or (gm.width // 2, gm.height // 2))
 
     def ok(x, y):
         box = pygame.Rect(0, 0, MARGIN * 2, MARGIN * 2)
         box.center = (x, y)
         return (60 < x < gm.width - 60 and 60 < y < gm.height - 60 and box.collidelist(obs) == -1
-                and box.collidelist(doors) == -1)
+                and box.collidelist(doors) == -1 and (x // 8, y // 8) in reach)
 
     t = gm.tile // 2
     cands = [(x, y) for y in range(t * 3, gm.height - t * 3, t) for x in range(t * 3, gm.width - t * 3, t) if ok(x, y)]
@@ -66,7 +94,8 @@ def main():
                 anch.sort(key=lambda p: dist(p, fire))
                 anch = anch[:max(40, len(anch) // 5)]
             elif kind in MAX_FIRE:
-                near_fire = [p for p in anch if dist(p, fire) <= MAX_FIRE[kind]]
+                lim = MAX_FIRE[kind] * max(1.0, gm.width / 2080.0)       # peta lebih besar dari Desa Cindaku: batas ikut membesar
+                near_fire = [p for p in anch if dist(p, fire) <= lim]
                 anch = near_fire or anch
             if anch:
                 pool = anch
@@ -89,7 +118,7 @@ def main():
 
     out = {"_info": "Koordinat px dunia. Ubah bebas; jenis: " + ", ".join(["bonfire"] + [c[0] for c in COUNTS]),
            "points": {k: [[int(x), int(y)] for x, y in v] for k, v in pts.items()}}
-    dst = os.path.join(ROOT, "assets", "maps", "quest_points.json")
+    dst = os.path.join(ROOT, "assets", "maps", entry["quests"])
     with open(dst, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
     print("ditulis", dst, {k: len(v) for k, v in pts.items()}, "peta", gm.width, gm.height, "kandidat", len(cands))

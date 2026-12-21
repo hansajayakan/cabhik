@@ -7,6 +7,7 @@ import pygame
 from . import menu_ui as ui
 from . import gameflow as gf
 from .play_ui import _metrics
+from .houses import NIGHT_SHELTER_SECONDS
 
 NARATOR = "Pak Kades"
 
@@ -26,19 +27,22 @@ NIGHT_INTRO = {
                           "dekat untuk menembaknya. Peluru hanya satu semalam, dan yang kena akan tewas (kecuali "
                           "dilindungi). Pikirkan baik-baik!" % gf.PROTECT_SECONDS),
     "cindaku": ("Cindaku", "Malam tiba. Waktunya berburu. Setelah %d detik pertama, kejar warga yang sendirian lalu "
-                           "tekan E saat dia dekat untuk menerkamnya. Hanya SATU terkaman semalam untuk semua Cindaku. "
-                           "Kamu bisa melihat nama sesama Cindaku." % gf.PROTECT_SECONDS),
+                           "tekan E saat dia dekat untuk menerkamnya. Hanya SATU terkaman semalam untuk semua Cindaku."
+                           % gf.PROTECT_SECONDS),
 }
-GENERIC_NIGHT = "Malam tiba. Pandanganmu terbatas dan nama pemain lain tersembunyi. Berhati-hatilah di luar rumah."
+GENERIC_NIGHT = "Malam tiba. Pandanganmu terbatas, berhati-hatilah di luar rumah."
+HOUSE_RULE = ("Ingat: rumah hanya aman %d detik tiap malam (dihitung setelah Cindaku mulai berburu). Setelah itu kamu "
+              "harus keluar dan pintumu terkunci sampai pagi. Manfaatkan waktu di luar untuk menyalakan api unggun!"
+              % NIGHT_SHELTER_SECONDS)
 GHOST_INTRO = ("Arwah", "Kamu sudah tewas dan menjadi hantu. Kamu bebas melayang ke mana saja dan menembus apa pun. "
                         "Hanya sesama hantu yang bisa melihatmu. Saksikan semuanya dan jangan bocorkan lewat chat!")
 
 ACTION_LABEL = {"bodyguard": "Lindungi", "seer": "Terawang", "hunter": "Tembak", "cindaku": "Terkam"}
 
 
-def night_intro(role):
+def night_intro(role, first=False):
     sp, tx = NIGHT_INTRO.get(role, (NARATOR, GENERIC_NIGHT))
-    return [(sp, tx)]
+    return [(sp, tx)] + ([(NARATOR, HOUSE_RULE)] if first else [])
 
 
 def dawn_lines(dead_names):
