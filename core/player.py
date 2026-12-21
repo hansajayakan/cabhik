@@ -55,6 +55,7 @@ class Player(pygame.sprite.Sprite):
         self.z = 0.0                        # tinggi lompatan sekarang (px); hanya visual, hitbox tetap di tanah
         self.speed_mult = 1.0               # quest sampingan: lari cepat
         self.high_jump = False              # quest sampingan: lompatan tinggi
+        self.no_jump = ()                   # rintangan (x,y,w,h) yang tidak boleh dilompati walau tipis (dari peta)
         self.jump_sent = False
         self._safe = self.hitbox.topleft    # posisi aman terakhir (untuk mendarat dari lompatan tinggi)
 
@@ -102,7 +103,8 @@ class Player(pygame.sprite.Sprite):
             else:
                 self.z = jump_z(self.jump_t, self.jump_height)
                 if self.high_jump and self.z >= 9:
-                    obstacles = [o for o in obstacles if min(o.w, o.h) > THIN_OBSTACLE]
+                    solid = self.no_jump
+                    obstacles = [o for o in obstacles if min(o.w, o.h) > THIN_OBSTACLE or tuple(o) in solid]
 
         direction = pygame.math.Vector2(0, 0)
         is_moving = False

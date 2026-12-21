@@ -377,7 +377,8 @@ class MenuScreen:
     HOST_ONLY = ("lobby_roles", "roles_done", "roles_reset", "lobby_start")
 
     def _action(self, name):
-        AUDIO.play("click")
+        if name not in ("set_mute", "sfx_minus", "sfx_plus"):
+            AUDIO.play("click")     # tombol suara: bunyi klik SETELAH pengaturan diterapkan (lihat di bawah)
         # Pengaturan room & Start HANYA untuk host (pemain biasa tidak boleh walau tombolnya entah bagaimana terklik)
         if (name in self.HOST_ONLY or name.startswith(("role_minus:", "role_plus:"))) and not self.dialog_is_host():
             return
@@ -407,6 +408,7 @@ class MenuScreen:
             AUDIO.play("click")
         elif name == "set_mute":
             AUDIO.toggle_mute()
+            AUDIO.play("click")     # hanya terdengar bila suara baru dinyalakan
         elif name == "set_close":
             self.dialog = None
         elif name == "shop":
@@ -813,6 +815,13 @@ class MenuScreen:
         max_scroll = max(0, content_h - lst.h)
         self.shop_scroll = max(0, min(self.shop_scroll, max_scroll))
         row_w = lst.w - (sbw + px if max_scroll else 0)
+        # Ukuran font nama skin & tombol dipilih SEKALI untuk semua kartu (bukan per kartu), supaya
+        # nama panjang seperti "Maung Bodas" tidak tampil lebih kecil dari nama lain di layar HP.
+        cw0 = (row_w - gap) // 2
+        tw0 = cw0 - int(card_h * 0.62) - px * 7
+        names = [SH.DEFAULT_NAME] + [c[2] for r in SH.ROLE_ORDER for c in SH.skins_of(r)]
+        kn = k if all(ui.text_width(n, k) <= tw0 for n in names) else ks
+        kb = k if all(ui.text_width(b, k) <= tw0 - px * 6 for b in ("Dipakai", "Pakai", "Yakin?", "Beli")) else ks
 
         screen.set_clip(lst)
         for i, role in enumerate(SH.ROLE_ORDER):
@@ -836,7 +845,6 @@ class MenuScreen:
 
                 tx = box.right + px * 3
                 tw = card.right - tx - px * 2
-                kn = k if ui.text_width(label, k) <= tw else ks                 # nama panjang di layar kecil
                 ui.draw_text(screen, ui.clip_text(label, kn, tw), kn, ui.WHITE, (tx, card.y + px * 2))
                 owned = sid is None or sid in shop.owned
                 if worn:
@@ -861,7 +869,6 @@ class MenuScreen:
                 if shop.busy() and not worn:
                     blabel = "..."
                 visible = btn.top >= lst.y and btn.bottom <= lst.bottom       # hanya tombol yang utuh terlihat
-                kb = ks if ui.text_width(blabel, k) > btn.w - px * 6 else k
                 ui.draw_mc_button(screen, btn, blabel, kb, hover=self._hover(bname) and enabled and visible,
                                   enabled=enabled, color=bcol)
                 if visible:

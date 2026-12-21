@@ -19,6 +19,7 @@ from core import quest_ui
 from core.player import jump_z, JUMP_DUR
 from core.touch_controls import TouchControls
 from core.houses import NightShelter
+from core.dev_panel import DevPanel
 
 
 async def _leave_game(ctx, network, player):
@@ -82,10 +83,17 @@ async def run_play(screen, ctx):
     if flow and network:                    # daftar pemain online -> dipakai bila host macet & perlu diganti
         flow.peers = lambda: [u for u, d in network.other_players.items()
                               if time.time() - d.get("last_update", 0) < 12]
+
+        def _seen(uid, _op=network.other_players):
+            d = _op.get(uid)
+            return (time.time() - d.get("last_update", 0)) if d else 999.0
+        flow.seen = _seen                   # host masih mengirim posisi = host masih hidup (jangan direbut)
+        flow.net_ok = lambda: web_bridge.net_state() == "ok"
     t_start = time.time()
     last_reconnect = 0.0                    # kapan terakhir memaksa sambung ulang channel game
     quit_seen = set(flow.quit) if flow else set()
     night_t = 0.0                           # 0 = siang ... 1 = malam penuh (dihaluskan)
+    dev = DevPanel() if R.DEBUG_MODE else None   # panel developer (F7): atur waktu siang/malam saat tes
     last_z = 0.0
     picker = None                           # PickList (daftar nama) yang sedang terbuka
     chat_prompt = False                     # kotak input chat HTML (HP) sedang terbuka
@@ -342,6 +350,12 @@ async def run_play(screen, ctx):
                 text = chat.handle_event(event)
                 send_chat(text)
                 continue
+            if dev:                             # panel developer (F7) didahulukan supaya selalu bisa dipakai
+                r = dev.handle_event(event, (W, H), flow)
+                if isinstance(r, str):
+                    hud.menu.say(r, 2.5)
+                if r:
+                    continue
             if over_ui:                         # permainan selesai
                 if over_ui.handle_event(event, (W, H)):
                     await _leave_game(ctx, network, player)
@@ -654,6 +668,7 @@ async def run_play(screen, ctx):
         want = sprites.get(look, player.skins.get(look))          # skin milikku untuk tampilan itu
         if player.sheet is not want:
             player.sheet = want
+        player.no_jump = getattr(cur, "no_jump", ())          # air/pohon tidak bisa dilompati, hanya pagar
         player.move(keys, near, cur.width, cur.height, dt, axis=axis)
 
         qp = Q.active_points(qpoints, flow.quests.seed) if (flow and flow.quests.active) else qpoints   # titik aktif malam ini
@@ -941,10 +956,8 @@ async def run_play(screen, ctx):
                       ((mini_rect.top - 10) if mini_rect else screen.get_height() - 12), player.ghost)
         if dup:
             night_ui.draw_hint(screen, "Akun ini aktif di tab/perangkat lain! Tutup salah satunya.", row=2)
-        if R.DEBUG_MODE:
-            _u = play_ui._metrics(W, H)[0]
-            screen.blit(night_ui.ui.text_surf("DEBUG  F9: fase berikutnya  F10: ulang malam", 1, (255, 90, 90), (0, 0, 0)),
-                        (int(8 * _u), H - int(14 * _u)))
+        if dev:
+            dev.draw_hint(screen)
 
         # --- HUD quest & kontrol sentuh
         if flow and not over_ui:
@@ -967,6 +980,8 @@ async def run_play(screen, ctx):
         hud.draw(screen)
         if picker:
             picker.draw(screen)
+        if dev:
+            dev.draw(screen, flow)
         if over_ui and over_ui.xp_state == "wait":
             res = web_bridge.xp_result()
             if res and res.get("status") == "ok":

@@ -36,7 +36,8 @@ PROTECT_SECONDS = 25      # awal malam: Hansip WAJIB memilih dalam waktu ini; Ci
 STRIKE_FROM = PROTECT_SECONDS + 1.5    # (klien) detik malam saat serangan mulai boleh (host menerima mulai +1.0)
 SYNC_EVERY = 1.0          # siaran ulang snapshot (detik)
 RETRY_EVERY = 0.5         # kirim ulang aksi pemain bila belum dikonfirmasi host
-HOST_TIMEOUT = 8.0        # snapshot berhenti selama ini -> pemain lain mengambil alih jadi host
+HOST_TIMEOUT = 10.0       # host tak terdengar SAMA SEKALI selama ini -> pemain lain mengambil alih jadi host
+PEER_ALIVE = 6.0          # ambil alih hanya bila aku masih mendengar pemain lain dalam waktu ini (koneksiku sehat)
 MAYOR_VOTE_WEIGHT = 1     # suara Kepala Desa sama dengan pemain lain (kelebihannya: hak tolak hasil voting, sekali)
 VETO_SECONDS = 15         # waktu Kades memutuskan setelah voting selesai
 
@@ -44,6 +45,10 @@ VETO_SECONDS = 15         # waktu Kades memutuskan setelah voting selesai
 DEBUG_MODE = _roles.DEBUG_MODE
 if DEBUG_MODE:
     DAY_SECONDS, VOTE_SECONDS, NIGHT_SECONDS = 5, 5, 120
+# Panel developer (F7, hanya DEBUG_MODE): batas & langkah pengaturan durasi fase.
+DEBUG_DUR_MIN, DEBUG_DUR_MAX = 5, 900
+DEBUG_DUR_STEP = {"day": 15, "vote": 5, "night": 15}
+DEBUG_ADD_STEP = 15       # tombol +/- waktu fase yang sedang berjalan (detik)
 
 # Kemampuan per peran (1x per malam, boleh tidak dipakai):
 #   "pick"   = pilih nama dari daftar        "strike" = kejar & serang pemain di dekat
@@ -62,6 +67,8 @@ class GameFlow:
         self.send = send
         self.clock = clock
         self.peers = peers or (lambda: ())      # uid pemain lain yang sedang online (untuk ambil alih host)
+        self.seen = lambda uid: None            # detik sejak paket (posisi) terakhir dari uid; None = tidak tahu
+        self.net_ok = lambda: True              # koneksi Realtime-ku sedang tersambung?
         self.effects = []
         self.quests = Q.QuestState()    # quest malam (dari snapshot); host yang membuat & memvalidasi
         self._qpend = None              # aksi quest yang menunggu konfirmasi host (dikirim ulang)
@@ -96,6 +103,10 @@ class GameFlow:
         self.quit = set()               # pemain yang menekan Exit: dianggap keluar permanen (tewas, tak bisa masuk lagi)
         self.cur_host = self.host
         self._deadline = None
+        self.plen = None                # panjang fase sekarang (detik), untuk menghitung waktu malam yang sudah lewat
+        self.paused = False             # DEBUG: jam sedang dijeda host
+        self._pz_left = None
+        self.dur = {"day": DAY_SECONDS, "vote": VOTE_SECONDS, "night": NIGHT_SECONDS}
         self._announced_dead = set()
         self._seen_dawn = 0
         self._seen_use = -1
@@ -111,7 +122,8 @@ class GameFlow:
     def _fresh_h():
         return {"phase": "wait", "cycle": 0, "deadline": None, "uses": {}, "protect": [],
                 "night_dead": [], "votes": {}, "vres": None, "win": None, "dawn": None,
-                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "skip": None, "skip_cycle": 0, "fire": 0, "stats": {}, "xpseen": {}, "gid": "", "rj": {}}
+                "dirty": True, "last_sync": 0.0, "veto": None, "mayor_used": False, "skip": None, "skip_cycle": 0, "fire": 0, "stats": {}, "xpseen": {}, "gid": "", "rj": {},
+                "plen": None, "pause": None, "dur": {"day": DAY_SECONDS, "vote": VOTE_SECONDS, "night": NIGHT_SECONDS}}
 
     # ------------------------------------------------------------------
     # info untuk UI
@@ -145,6 +157,8 @@ class GameFlow:
     def time_left(self, now=None):
         if self.phase not in ("day", "vote", "night") or self._deadline is None:
             return None
+        if self.paused and self._pz_left is not None:
+            return self._pz_left
         return max(0.0, self._deadline - (self.clock() if now is None else now))
 
     def day_left(self, now=None):
@@ -174,7 +188,7 @@ class GameFlow:
     def night_elapsed(self, now=None):
         """Detik sejak malam dimulai (None bila bukan malam)."""
         left = self.night_left(now)
-        return None if left is None else NIGHT_SECONDS - left
+        return None if left is None else (self.plen or NIGHT_SECONDS) - left
 
     def protect_left(self, now=None):
         """Sisa detik jendela memilih Hansip di awal malam (0 bila sudah lewat / bukan malam)."""
@@ -363,7 +377,7 @@ class GameFlow:
         if h["phase"] == "wait":
             h["gid"] = "%s-%d" % (self.host, int(time.time()))
             h["phase"], h["cycle"] = "day", 1
-            h["deadline"] = self.clock() + DAY_SECONDS
+            self._h_timer(self.clock(), h["dur"]["day"])
             h["dirty"] = True
 
     # ------------------------------------------------------------------
@@ -371,32 +385,108 @@ class GameFlow:
     # ------------------------------------------------------------------
     def debug_skip(self):
         """Lompat ke fase berikutnya sekarang juga. Return pesan untuk pemain, atau None bila tidak berlaku."""
-        if not DEBUG_MODE:
-            return None
-        if not self.is_host:
-            return "Debug: hanya host yang bisa melompati fase."
-        h = self._h
-        if h["phase"] not in ("day", "vote", "night"):
-            return "Debug: game belum berjalan."
-        h["deadline"] = self.clock() - 1
-        h["dirty"] = True
-        return "Debug: lompat ke fase berikutnya."
+        return self.debug_cmd("next")
 
     def debug_restart_night(self):
         """Mulai ulang malam yang sedang berjalan (quest dibagi ulang, kemampuan malam bisa dipakai lagi)."""
+        return self.debug_cmd("renight")
+
+    def debug_cmd(self, cmd, arg=None):
+        """Perintah panel developer. Host menjalankannya langsung; pemain lain mengirimnya ke host
+        (supaya saat tes 2 laptop, siapa pun bisa mengatur waktu). Return pesan untuk pemain."""
         if not DEBUG_MODE:
             return None
+        if self.phase in ("wait", "over") and cmd != "dur":
+            return "Debug: game belum berjalan."
         if not self.is_host:
-            return "Debug: hanya host yang bisa mengulang malam."
+            self.send({"e": "dbg", "uid": self.me, "cmd": cmd, "arg": arg})
+            return "Debug: perintah dikirim ke host."
+        return self._h_debug(cmd, arg, self.clock())
+
+    def _h_debug(self, cmd, arg, now):
         h = self._h
-        if h["phase"] != "night":
-            return "Debug: hanya bisa saat malam."
-        h["uses"], h["protect"], h["night_dead"] = {}, [], []
-        h["deadline"] = self.clock() + NIGHT_SECONDS
-        self.quests.new_night(h["cycle"], self._quest_uids(), "%s:r%d" % (self.host, int(self.clock())),
-                              h["fire"])
+        ph = h["phase"]
+        running = ph in ("day", "vote", "night")
+        msg = None
+        if cmd == "dur":
+            phase, delta = arg[0], int(arg[1])
+            if phase in h["dur"]:
+                h["dur"][phase] = max(DEBUG_DUR_MIN, min(DEBUG_DUR_MAX, h["dur"][phase] + delta))
+                msg = "Debug: durasi %s = %d detik (berlaku fase berikutnya)." % (
+                    {"day": "siang", "vote": "voting", "night": "malam"}[phase], h["dur"][phase])
+        elif not running:
+            return "Debug: game belum berjalan."
+        elif cmd == "next":
+            h["pause"] = None
+            h["deadline"] = now - 1
+            msg = "Debug: lompat ke fase berikutnya."
+        elif cmd == "renight":
+            if ph != "night":
+                return "Debug: hanya bisa saat malam."
+            self._h_goto("night", now)
+            msg = "Debug: malam diulang."
+        elif cmd == "goto" and arg in ("day", "vote", "night"):
+            self._h_goto(arg, now)
+            msg = "Debug: pindah ke %s." % {"day": "pagi/siang", "vote": "voting", "night": "malam"}[arg]
+        elif cmd == "add":
+            sec = int(arg)
+            left = max(0.0, h["deadline"] - now)
+            new_left = max(1.0, left + sec)
+            h["deadline"] = now + new_left
+            h["plen"] = (h["plen"] or new_left) + (new_left - left)   # waktu yang sudah lewat tidak berubah
+            if h["pause"] is not None:
+                h["pause"] = new_left
+            msg = "Debug: waktu %s%d detik (sisa %d detik)." % ("+" if sec >= 0 else "", sec, int(new_left))
+        elif cmd == "pause":
+            if h["pause"] is None:
+                h["pause"] = max(1.0, h["deadline"] - now)
+                msg = "Debug: jam DIJEDA."
+            else:
+                h["deadline"], h["pause"] = now + h["pause"], None
+                msg = "Debug: jam berjalan lagi."
+        elif cmd == "strike":
+            if ph != "night":
+                return "Debug: hanya bisa saat malam."
+            left = max(1.0, h["deadline"] - now)
+            el = (h["plen"] or NIGHT_SECONDS) - left
+            if el < STRIKE_FROM:
+                h["plen"] = left + STRIKE_FROM          # anggap jendela Hansip sudah lewat
+            msg = "Debug: jendela Hansip dilewati, serangan dibuka."
+        if msg:
+            h["dirty"] = True
+        return msg
+
+    def _h_goto(self, target, now):
+        """DEBUG: pindah langsung ke fase `target`. Dari malam selalu lewat subuh (korban diumumkan, hari berganti)."""
+        h = self._h
+        ph = h["phase"]
+        h["skip"], h["veto"] = None, None
+        if target == "night":
+            if ph == "night":
+                h["uses"], h["protect"], h["night_dead"] = {}, [], []
+                self._h_timer(now, h["dur"]["night"])
+                self.quests.new_night(h["cycle"], self._quest_uids(), "%s:r%d" % (self.host, int(self.clock())),
+                                      h["fire"])
+            else:
+                self._h_start_night(now)
+        else:
+            if ph == "night":
+                self._h_dawn(now)                   # subuh -> siang hari berikutnya
+            if target == "day":
+                if ph != "night":
+                    h["phase"] = "day"
+                    self._h_timer(now, h["dur"]["day"])
+            else:
+                h["phase"], h["votes"] = "vote", {}
+                self._h_timer(now, h["dur"]["vote"])
         h["dirty"] = True
-        return "Debug: malam diulang."
+
+    def _h_timer(self, now, secs):
+        """Pasang jam fase baru (panjangnya dicatat untuk menghitung waktu yang sudah lewat)."""
+        h = self._h
+        h["deadline"], h["plen"] = now + secs, float(secs)
+        if h["pause"] is not None:
+            h["pause"] = float(secs)
 
     def use(self, target_uid):
         """Pakai kemampuan malam pada `target_uid`. Return (berhasil_dikirim, pesan)."""
@@ -469,6 +559,8 @@ class GameFlow:
                 self.quit.add(uid)              # host mencatat kematiannya di update berikutnya
         elif self.is_host and kind in ("use", "vote", "qact", "veto", "skipreq", "skipvote"):
             self._host_on_action(ev, now)
+        elif self.is_host and kind == "dbg" and DEBUG_MODE and str(ev.get("uid")) in self.roles:
+            self._h_debug(ev.get("cmd"), ev.get("arg"), now)
 
     def _send_pending(self):
         kind, cyc, target = self._pending
@@ -531,6 +623,8 @@ class GameFlow:
 
     def _host_update(self, now):
         h = self._h
+        if h["pause"] is not None and h["deadline"] is not None:
+            h["deadline"] = now + h["pause"]          # DEBUG: jam dijeda -> sisa waktu tetap
         self._host_apply_quits()
         ph = h["phase"]
         if ph == "day" and h["skip"]:
@@ -582,6 +676,8 @@ class GameFlow:
             # Kades boleh menolak hasil voting (sekali per game, tidak bisa menyelamatkan dirinya sendiri)
             h["veto"] = {"t": out, "m": mayor, "tl": tally, "need": total // 2 + 1}
             h["deadline"] = now + VETO_SECONDS
+            if h["pause"] is not None:
+                h["pause"] = float(VETO_SECONDS)
             h["dirty"] = True
             return
         self._h_finish_vote(now, out, why, tally, total // 2 + 1)
@@ -633,13 +729,13 @@ class GameFlow:
             self._h_start_night(now)
         else:
             h["phase"], h["votes"] = "vote", {}
-            h["deadline"] = now + VOTE_SECONDS
+            self._h_timer(now, h["dur"]["vote"])
         h["dirty"] = True
 
     def _h_start_night(self, now):
         h = self._h
         h["phase"], h["uses"], h["protect"], h["night_dead"] = "night", {}, [], []
-        h["deadline"] = now + NIGHT_SECONDS
+        self._h_timer(now, h["dur"]["night"])
         self.quests.new_night(h["cycle"], self._quest_uids(), self.host, h["fire"])
 
     def _h_dawn(self, now):
@@ -655,12 +751,12 @@ class GameFlow:
         else:
             h["phase"] = "day"
             h["cycle"] += 1
-            h["deadline"] = now + DAY_SECONDS
+            self._h_timer(now, h["dur"]["day"])
         h["dirty"] = True
 
     def _h_over(self, side):
         h = self._h
-        h["phase"], h["deadline"] = "over", None
+        h["phase"], h["deadline"], h["pause"] = "over", None, None
         h["win"] = {"side": side, "cycle": h["cycle"]}
 
     def _host_on_action(self, ev, now):
@@ -720,7 +816,7 @@ class GameFlow:
         if h["phase"] != "night" or role not in ABILITIES or uid in h["uses"]:
             return
         ok, why = self._valid_target(role, uid, target)
-        elapsed = NIGHT_SECONDS - (h["deadline"] - now)
+        elapsed = (h["plen"] or NIGHT_SECONDS) - (h["deadline"] - now)
         if ok and role == "bodyguard" and elapsed >= PROTECT_SECONDS + 1.0:
             ok, why = False, "Terlambat! Perlindungan hanya bisa dipilih di awal malam."
         elif ok and role in ("hunter", "cindaku") and elapsed < PROTECT_SECONDS + 1.0:
@@ -789,6 +885,7 @@ class GameFlow:
                          if h["veto"] else None), "mu": h["mayor_used"],
                 "sk": ({"by": h["skip"]["by"], "yes": list(h["skip"]["yes"]), "no": list(h["skip"]["no"]),
                         "left": max(0.0, h["skip"]["dl"] - now)} if h["skip"] else None), "skc": h["skip_cycle"], "rj": h["rj"],
+                "plen": h["plen"], "pz": h["pause"] is not None, "dur": h["dur"],
                 "hs": {"protect": h["protect"], "night_dead": h["night_dead"], "votes": h["votes"]}}
         if h["deadline"] is not None:
             snap["left"] = max(0.0, h["deadline"] - now)
@@ -798,7 +895,20 @@ class GameFlow:
     # PERGANTIAN HOST
     # ------------------------------------------------------------------
     def _maybe_take_over(self, now):
-        """Snapshot berhenti datang: pemain online dengan uid terkecil (selain host yang macet) jadi host."""
+        """Snapshot berhenti datang: pemain online dengan uid terkecil (selain host yang macet) jadi host.
+
+        Hanya bila host BENAR-BENAR diam, bukan koneksiku yang tersendat. Tanpa pemeriksaan ini, satu pemain
+        yang sinyalnya putus beberapa detik mengira host macet lalu merebut peran host, padahal host baik-baik saja."""
+        if not self.net_ok():
+            return                                   # channel-ku sendiri sedang menyambung ulang
+        ha = self.seen(self.cur_host)
+        if ha is not None and ha < HOST_TIMEOUT:
+            return                                   # posisi host masih datang: host hidup, hanya snapshot yang hilang
+        others = [u for u in self.roles if u not in (self.me, self.cur_host) and u not in self.quit]
+        if others:
+            ages = [self.seen(u) for u in others]
+            if all(a is not None for a in ages) and not any(a < PEER_ALIVE for a in ages):
+                return                               # tak mendengar siapa pun: masalahnya di koneksiku
         cands = {self.me} | {str(u) for u in self.peers() if str(u) in self.roles}
         cands.discard(self.cur_host)
         if not cands or min(cands) != self.me:
@@ -812,7 +922,9 @@ class GameFlow:
                        protect=list(hs.get("protect") or []) if not isinstance(hs.get("protect"), str) else [hs["protect"]], night_dead=list(hs.get("night_dead", [])),
                        votes=dict(hs.get("votes", {})), vres=self.vres, win=self.win, dawn=self.dawn, dirty=True,
                        veto=(dict(self.veto) if self.veto else None), mayor_used=self.mayor_used,
-                       skip_cycle=self.skip_used, fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid)
+                       skip_cycle=self.skip_used, fire=int(self.quests.fire_carry), stats={u: dict(v) for u, v in self.stats.items()}, gid=self.gid,
+                       plen=self.plen, dur=dict(self.dur),
+                       pause=(self.time_left(now) if self.paused else None))
         self._last_rx = now
         self.effects.append(("host_changed", self.me))
 
@@ -888,6 +1000,11 @@ class GameFlow:
 
         left = snap.get("left")
         self._deadline = None if left is None else now + left
+        self.plen = snap.get("plen")
+        self.paused = bool(snap.get("pz"))
+        self._pz_left = left if self.paused else None
+        if snap.get("dur"):
+            self.dur = dict(snap["dur"])
 
         changed = old_phase != self.phase or old_cycle != self.cycle
         if self.phase in ("day", "vote", "night") and changed:

@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="80" height="80" tilewidth="16" tileheight="16" infinite="0" nextlayerid="167" nextobjectid="728">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="80" height="80" tilewidth="16" tileheight="16" infinite="0" nextlayerid="178" nextobjectid="1638">
  <tileset firstgid="1" name="Floors_Tiles" tilewidth="16" tileheight="16" tilecount="650" columns="25">
   <image source="tilesets/Floors_Tiles.png" width="400" height="416" />
  </tileset>
@@ -4446,7 +4446,851 @@
    <text pixelsize="12" wrap="1" color="#acacac" bold="1" halign="center">TOWN HALL</text>
   </object>
  </objectgroup>
- <objectgroup id="153" name="Collisions">
+ <objectgroup id="177" name="Collision_Bangunan">
+  <object id="1370" x="693.333" y="318.667" width="28" height="74.6667" />
+  <object id="1371" x="550.667" y="318.667" width="40" height="78.6667" />
+  <object id="1372" x="822.667" y="701.333" width="162.667" height="20" />
+  <object id="1373" x="265.333" y="385.333" width="149.333" height="13.3333" />
+  <object id="1374" x="266.667" y="546.667" width="125.333" height="20" />
+  <object id="1375" x="486.667" y="372" width="64" height="12" />
+  <object id="1376" x="556" y="252">
+   <polygon points="0,0 24,2.66667 32,-33.3333 69.3333,-45.3333 117.333,-54.6667 138.667,-26.6667 140,2.66667 160,4 169.333,1.33333 172,-128 -13.3333,-133.333" />
+  </object>
+  <object id="1377" x="373" y="189" width="6" height="4" />
+  <object id="1378" x="365" y="193" width="20" height="4" />
+  <object id="1379" x="358" y="197" width="34" height="4" />
+  <object id="1380" x="351" y="201" width="47" height="4" />
+  <object id="1381" x="344" y="205" width="61" height="4" />
+  <object id="1382" x="337" y="209" width="74" height="4" />
+  <object id="1383" x="329" y="213" width="88" height="4" />
+  <object id="1384" x="322" y="217" width="102" height="4" />
+  <object id="1385" x="315" y="221" width="115" height="4" />
+  <object id="1386" x="308" y="225" width="128" height="4" />
+  <object id="1387" x="306" y="229" width="132" height="4" />
+  <object id="1388" x="307" y="233" width="130" height="8" />
+  <object id="1389" x="308" y="241" width="128" height="8" />
+  <object id="1390" x="309" y="249" width="126" height="8" />
+  <object id="1391" x="309" y="257" width="125" height="4" />
+  <object id="1392" x="310" y="261" width="124" height="8" />
+  <object id="1393" x="311" y="269" width="122" height="8" />
+  <object id="1394" x="326" y="277" width="95" height="4" />
+  <object id="1395" x="327" y="281" width="94" height="14.333" />
+  <object id="1396" x="327" y="295.333" width="35" height="1.667" />
+  <object id="1397" x="382" y="295.333" width="39" height="1.667" />
+  <object id="1398" x="328" y="297" width="34" height="16" />
+  <object id="1399" x="382" y="297" width="39" height="16" />
+  <object id="1400" x="329" y="313" width="33" height="4" />
+  <object id="1401" x="382" y="313" width="27" height="4" />
+  <object id="1402" x="917" y="184" width="8" height="4" />
+  <object id="1403" x="910" y="188" width="21" height="4" />
+  <object id="1404" x="903" y="192" width="35" height="4" />
+  <object id="1405" x="896" y="196" width="48" height="4" />
+  <object id="1406" x="889" y="200" width="61" height="4" />
+  <object id="1407" x="881" y="204" width="76" height="4" />
+  <object id="1408" x="874" y="208" width="89" height="4" />
+  <object id="1409" x="867" y="212" width="102" height="4" />
+  <object id="1410" x="860" y="216" width="116" height="4" />
+  <object id="1411" x="853" y="220" width="129" height="4" />
+  <object id="1412" x="852" y="224" width="131" height="4" />
+  <object id="1413" x="852" y="228" width="130" height="4" />
+  <object id="1414" x="853" y="232" width="129" height="8" />
+  <object id="1415" x="854" y="240" width="127" height="8" />
+  <object id="1416" x="854" y="248" width="126" height="4" />
+  <object id="1417" x="855" y="252" width="125" height="4" />
+  <object id="1418" x="855" y="256" width="124" height="4" />
+  <object id="1419" x="856" y="260" width="123" height="4" />
+  <object id="1420" x="856" y="264" width="122" height="8" />
+  <object id="1421" x="872" y="272" width="94" height="16" />
+  <object id="1422" x="873" y="288" width="93" height="2" />
+  <object id="1423" x="873" y="290" width="34" height="10" />
+  <object id="1424" x="927" y="290" width="39" height="10" />
+  <object id="1425" x="874" y="300" width="33" height="8" />
+  <object id="1426" x="927" y="300" width="39" height="8" />
+  <object id="1427" x="874" y="308" width="33" height="4" />
+  <object id="1428" x="927" y="308" width="16" height="4" />
+  <object id="1429" x="332" y="366" width="5" height="4" />
+  <object id="1430" x="325" y="370" width="19" height="4" />
+  <object id="1431" x="317" y="374" width="33" height="4" />
+  <object id="1432" x="310" y="378" width="46" height="4" />
+  <object id="1433" x="303" y="382" width="60" height="4" />
+  <object id="1434" x="296" y="386" width="73" height="4" />
+  <object id="1435" x="289" y="390" width="86" height="4" />
+  <object id="1436" x="282" y="394" width="100" height="4" />
+  <object id="1437" x="274" y="398" width="114" height="4" />
+  <object id="1438" x="267" y="402" width="127" height="4" />
+  <object id="1439" x="265" y="406" width="131" height="4" />
+  <object id="1440" x="266" y="410" width="130" height="4" />
+  <object id="1441" x="266" y="414" width="129" height="8" />
+  <object id="1442" x="267" y="422" width="127" height="8" />
+  <object id="1443" x="268" y="430" width="126" height="4" />
+  <object id="1444" x="268" y="434" width="125" height="8" />
+  <object id="1445" x="269" y="442" width="123" height="8" />
+  <object id="1446" x="270" y="450" width="121" height="4" />
+  <object id="1447" x="270" y="454" width="1" height="4" />
+  <object id="1448" x="285" y="454" width="94" height="12" />
+  <object id="1449" x="286" y="466" width="93" height="6.667" />
+  <object id="1450" x="286" y="472.667" width="39" height="5.333" />
+  <object id="1451" x="345" y="472.667" width="34" height="5.333" />
+  <object id="1452" x="287" y="478" width="38" height="16" />
+  <object id="1453" x="345" y="478" width="34" height="16" />
+  <object id="1454" x="287" y="494" width="7" height="1" />
+  <object id="1455" x="936" y="362" width="5" height="4" />
+  <object id="1456" x="929" y="366" width="19" height="4" />
+  <object id="1457" x="921" y="370" width="33" height="4" />
+  <object id="1458" x="914" y="374" width="46" height="4" />
+  <object id="1459" x="907" y="378" width="60" height="4" />
+  <object id="1460" x="900" y="382" width="73" height="4" />
+  <object id="1461" x="893" y="386" width="86" height="4" />
+  <object id="1462" x="886" y="390" width="100" height="4" />
+  <object id="1463" x="878" y="394" width="114" height="4" />
+  <object id="1464" x="871" y="398" width="127" height="4" />
+  <object id="1465" x="869" y="402" width="131" height="4" />
+  <object id="1466" x="870" y="406" width="130" height="4" />
+  <object id="1467" x="870" y="410" width="129" height="8" />
+  <object id="1468" x="871" y="418" width="127" height="8" />
+  <object id="1469" x="872" y="426" width="126" height="4" />
+  <object id="1470" x="872" y="430" width="125" height="8" />
+  <object id="1471" x="873" y="438" width="123" height="8" />
+  <object id="1472" x="874" y="446" width="121" height="4" />
+  <object id="1473" x="874" y="450" width="1" height="4" />
+  <object id="1474" x="889" y="450" width="94" height="12" />
+  <object id="1475" x="890" y="462" width="93" height="6.667" />
+  <object id="1476" x="890" y="468.667" width="39" height="5.333" />
+  <object id="1477" x="949" y="468.667" width="34" height="5.333" />
+  <object id="1478" x="891" y="474" width="38" height="16" />
+  <object id="1479" x="949" y="474" width="34" height="16" />
+  <object id="1480" x="891" y="490" width="7" height="1" />
+  <object id="1481" x="385" y="526" width="19" height="4" />
+  <object id="1482" x="377" y="530" width="33" height="4" />
+  <object id="1483" x="370" y="534" width="46" height="4" />
+  <object id="1484" x="363" y="538" width="60" height="4" />
+  <object id="1485" x="356" y="542" width="73" height="4" />
+  <object id="1486" x="349" y="546" width="86" height="4" />
+  <object id="1487" x="342" y="550" width="100" height="4" />
+  <object id="1488" x="334" y="554" width="114" height="4" />
+  <object id="1489" x="327" y="558" width="127" height="4" />
+  <object id="1490" x="325" y="562" width="131" height="4" />
+  <object id="1491" x="326" y="566" width="130" height="4" />
+  <object id="1492" x="326" y="570" width="129" height="8" />
+  <object id="1493" x="327" y="578" width="127" height="8" />
+  <object id="1494" x="328" y="586" width="126" height="4" />
+  <object id="1495" x="328" y="590" width="125" height="8" />
+  <object id="1496" x="329" y="598" width="123" height="8" />
+  <object id="1497" x="330" y="606" width="121" height="4" />
+  <object id="1498" x="330" y="610" width="1" height="4" />
+  <object id="1499" x="345" y="610" width="94" height="12" />
+  <object id="1500" x="346" y="622" width="93" height="6.667" />
+  <object id="1501" x="346" y="628.667" width="36" height="5.333" />
+  <object id="1502" x="402" y="628.667" width="37" height="5.333" />
+  <object id="1503" x="347" y="634" width="35" height="16" />
+  <object id="1504" x="402" y="634" width="37" height="16" />
+  <object id="1505" x="347" y="650" width="7" height="1" />
+  <object id="1506" x="887" y="529" width="7" height="4" />
+  <object id="1507" x="880" y="533" width="20" height="4" />
+  <object id="1508" x="873" y="537" width="34" height="4" />
+  <object id="1509" x="866" y="541" width="47" height="4" />
+  <object id="1510" x="858" y="545" width="61" height="4" />
+  <object id="1511" x="851" y="549" width="75" height="4" />
+  <object id="1512" x="844" y="553" width="88" height="4" />
+  <object id="1513" x="837" y="557" width="101" height="4" />
+  <object id="1514" x="830" y="561" width="115" height="4" />
+  <object id="1515" x="823" y="565" width="128" height="4" />
+  <object id="1516" x="821" y="569" width="131" height="4" />
+  <object id="1517" x="822" y="573" width="130" height="4" />
+  <object id="1518" x="822" y="577" width="129" height="8" />
+  <object id="1519" x="823" y="585" width="127" height="8" />
+  <object id="1520" x="824" y="593" width="126" height="4" />
+  <object id="1521" x="824" y="597" width="125" height="4" />
+  <object id="1522" x="825" y="601" width="124" height="4" />
+  <object id="1523" x="825" y="605" width="123" height="8" />
+  <object id="1524" x="826" y="613" width="121" height="4" />
+  <object id="1525" x="841" y="617" width="94" height="12" />
+  <object id="1526" x="842" y="629" width="93" height="6.333" />
+  <object id="1527" x="842" y="635.333" width="37" height="5.667" />
+  <object id="1528" x="899" y="635.333" width="36" height="5.667" />
+  <object id="1529" x="843" y="641" width="36" height="12" />
+  <object id="1530" x="899" y="641" width="36" height="12" />
+  <object id="1531" x="843" y="653" width="36" height="4" />
+  <object id="1532" x="899" y="653" width="25" height="4" />
+  <object id="1533" x="370" y="698" width="19" height="4" />
+  <object id="1534" x="363" y="702" width="32" height="4" />
+  <object id="1535" x="356" y="706" width="46" height="4" />
+  <object id="1536" x="348" y="710" width="60" height="4" />
+  <object id="1537" x="341" y="714" width="73" height="4" />
+  <object id="1538" x="334" y="718" width="87" height="4" />
+  <object id="1539" x="327" y="722" width="100" height="4" />
+  <object id="1540" x="320" y="726" width="113" height="4" />
+  <object id="1541" x="313" y="730" width="127" height="4" />
+  <object id="1542" x="310" y="734" width="132" height="4" />
+  <object id="1543" x="311" y="738" width="130" height="8" />
+  <object id="1544" x="312" y="746" width="128" height="8" />
+  <object id="1545" x="313" y="754" width="126" height="12" />
+  <object id="1546" x="314" y="766" width="124" height="8" />
+  <object id="1547" x="315" y="774" width="122" height="8" />
+  <object id="1548" x="316" y="782" width="1" height="4" />
+  <object id="1549" x="330" y="782" width="95" height="4" />
+  <object id="1550" x="331" y="786" width="94" height="14.667" />
+  <object id="1551" x="331" y="800.667" width="35" height="1.333" />
+  <object id="1552" x="386" y="800.667" width="39" height="1.333" />
+  <object id="1553" x="332" y="802" width="34" height="16" />
+  <object id="1554" x="386" y="802" width="39" height="16" />
+  <object id="1555" x="333" y="818" width="33" height="4" />
+  <object id="1556" x="386" y="818" width="39" height="4" />
+  <object id="1557" x="333" y="822" width="7" height="1" />
+  <object id="1558" x="899" y="688" width="7" height="4" />
+  <object id="1559" x="891" y="692" width="22" height="4" />
+  <object id="1560" x="884" y="696" width="35" height="4" />
+  <object id="1561" x="877" y="700" width="48" height="4" />
+  <object id="1562" x="870" y="704" width="62" height="4" />
+  <object id="1563" x="863" y="708" width="75" height="4" />
+  <object id="1564" x="856" y="712" width="88" height="4" />
+  <object id="1565" x="848" y="716" width="103" height="4" />
+  <object id="1566" x="841" y="720" width="116" height="4" />
+  <object id="1567" x="834" y="724" width="129" height="4" />
+  <object id="1568" x="833" y="728" width="131" height="4" />
+  <object id="1569" x="834" y="732" width="130" height="4" />
+  <object id="1570" x="834" y="736" width="129" height="8" />
+  <object id="1571" x="835" y="744" width="127" height="8" />
+  <object id="1572" x="836" y="752" width="126" height="4" />
+  <object id="1573" x="836" y="756" width="125" height="4" />
+  <object id="1574" x="837" y="760" width="124" height="4" />
+  <object id="1575" x="837" y="764" width="123" height="8" />
+  <object id="1576" x="838" y="772" width="121" height="4" />
+  <object id="1577" x="853" y="776" width="94" height="12" />
+  <object id="1578" x="854" y="788" width="93" height="6" />
+  <object id="1579" x="854" y="794" width="37" height="6" />
+  <object id="1580" x="911" y="794" width="36" height="6" />
+  <object id="1581" x="855" y="800" width="36" height="12" />
+  <object id="1582" x="911" y="800" width="36" height="12" />
+  <object id="1583" x="855" y="812" width="36" height="4" />
+  <object id="1584" x="911" y="812" width="13" height="4" />
+  <object id="1585" x="441" y="854" width="6" height="4" />
+  <object id="1586" x="434" y="858" width="19" height="4" />
+  <object id="1587" x="427" y="862" width="32" height="4" />
+  <object id="1588" x="420" y="866" width="46" height="4" />
+  <object id="1589" x="412" y="870" width="60" height="4" />
+  <object id="1590" x="405" y="874" width="73" height="4" />
+  <object id="1591" x="398" y="878" width="87" height="4" />
+  <object id="1592" x="391" y="882" width="100" height="4" />
+  <object id="1593" x="384" y="886" width="113" height="4" />
+  <object id="1594" x="377" y="890" width="127" height="4" />
+  <object id="1595" x="374" y="894" width="132" height="4" />
+  <object id="1596" x="375" y="898" width="130" height="8" />
+  <object id="1597" x="376" y="906" width="128" height="8" />
+  <object id="1598" x="377" y="914" width="126" height="12" />
+  <object id="1599" x="378" y="926" width="124" height="8" />
+  <object id="1600" x="379" y="934" width="122" height="8" />
+  <object id="1601" x="380" y="942" width="1" height="4" />
+  <object id="1602" x="394" y="942" width="95" height="4" />
+  <object id="1603" x="395" y="946" width="94" height="14.667" />
+  <object id="1604" x="395" y="960.667" width="36" height="1.333" />
+  <object id="1605" x="451" y="960.667" width="38" height="1.333" />
+  <object id="1606" x="396" y="962" width="35" height="16" />
+  <object id="1607" x="451" y="962" width="38" height="16" />
+  <object id="1608" x="397" y="978" width="34" height="4" />
+  <object id="1609" x="451" y="978" width="38" height="4" />
+  <object id="1610" x="397" y="982" width="7" height="1" />
+  <object id="1611" x="837" y="848" width="8" height="4" />
+  <object id="1612" x="830" y="852" width="21" height="4" />
+  <object id="1613" x="823" y="856" width="35" height="4" />
+  <object id="1614" x="816" y="860" width="48" height="4" />
+  <object id="1615" x="809" y="864" width="61" height="4" />
+  <object id="1616" x="801" y="868" width="76" height="4" />
+  <object id="1617" x="794" y="872" width="89" height="4" />
+  <object id="1618" x="787" y="876" width="102" height="4" />
+  <object id="1619" x="780" y="880" width="116" height="4" />
+  <object id="1620" x="773" y="884" width="129" height="4" />
+  <object id="1621" x="772" y="888" width="131" height="4" />
+  <object id="1622" x="772" y="892" width="130" height="4" />
+  <object id="1623" x="773" y="896" width="129" height="8" />
+  <object id="1624" x="774" y="904" width="127" height="8" />
+  <object id="1625" x="774" y="912" width="126" height="4" />
+  <object id="1626" x="775" y="916" width="125" height="4" />
+  <object id="1627" x="775" y="920" width="124" height="4" />
+  <object id="1628" x="776" y="924" width="123" height="4" />
+  <object id="1629" x="776" y="928" width="122" height="8" />
+  <object id="1630" x="792" y="936" width="94" height="16" />
+  <object id="1631" x="793" y="952" width="93" height="2" />
+  <object id="1632" x="793" y="954" width="36" height="10" />
+  <object id="1633" x="849" y="954" width="37" height="10" />
+  <object id="1634" x="794" y="964" width="35" height="8" />
+  <object id="1635" x="849" y="964" width="37" height="8" />
+  <object id="1636" x="794" y="972" width="35" height="4" />
+  <object id="1637" x="849" y="972" width="14" height="4" />
+ </objectgroup>
+ <objectgroup id="176" name="Collision_Air_Hutan">
+  <object id="1356" x="0.5" y="0.5">
+   <polygon points="0,0 157,0 101,2 105,21 112,33 124,45 138,52 139,55 133,65 130,79 127,84 118,93 92,113 75,130 66,147 68,149 79,149 89,152 101,152 131,144 129,156 124,160 111,160 101,157 89,157 70,162 57,170 49,178 41,193 39,202 39,215 40,231 43,243 50,255 59,264 71,271 82,273 83,282 75,325 67,353 48,353 23,338 20,338 43,390 43,393 34,404 24,424 21,436 21,447 27,465 34,473 34,476 37,481 47,491 62,499 79,501 86,513 102,527 120,533 128,532 135,545 151,559 164,564 178,565 177,574 168,580 159,589 147,606 147,609 162,624 173,631 189,638 198,640 208,640 199,673 187,679 178,686 189,693 201,696 213,696 223,693 234,693 240,691 243,691 245,694 245,700 243,702 219,710 207,720 194,727 181,742 177,751 174,764 148,768 133,755 124,751 113,749 113,743 95,752 66,752 59,742 59,740 69,742 84,741 91,739 103,732 112,723 121,708 126,695 126,686 110,685 89,691 74,678 53,671 41,671 22,677 20,683 20,693 23,705 30,717 45,732 49,734 53,756 45,761 36,770 29,782 26,794 26,805 29,817 33,824 33,830 24,836 15,845 8,857 5,869 6,885 8,892 15,904 33,920 33,926 29,939 30,955 35,968 49,984 61,991 72,993 79,997 91,1000 106,999 120,993 142,994 137,1012 137,1024 118,1035 97,1033 87,1033 87,1035 114,1049 131,1049 132,1052 155,1052 156,1038 158,1036 200,1036 211,1040 212,1052 230,1052 230,1047 241,1050 244,1052 244,1068 273,1068 275,1070 275,1083 288,1085 294,1100 294,1138 298,1155 270,1155 268,1153 267,1139 248,1139 247,1140 250,1143 250,1145 222,1143 208,1136 192,1134 185,1131 176,1118 157,1118 151,1140 160,1143 160,1145 148,1159 142,1171 139,1183 139,1194 142,1197 202,1214 215,1219 215,1221 154,1221 153,1222 164,1231 177,1236 191,1237 201,1240 218,1239 237,1231 246,1249 256,1259 268,1266 284,1269 286,1272 286,1277 0,1278 0,1029 30,1028 8,1022 0,992 0,139 14,137 22,133 38,133 50,143 54,145 56,144 56,2" />
+  </object>
+  <object id="1357" x="281.5" y="0.5">
+   <polygon points="0,0 974,0 994,364 994,385 980,402 972,435 960,462 960,491 945,499 943,521 935,524 935,552 914,552 911,549 898,553 893,553 891,551 882,552 879,549 870,552 870,523 875,520 863,519 863,502 845,479 842,445 842,432 877,409 876,364 888,358 888,331 863,321 863,288 846,275 849,234 908,232 908,98 524,98 523,380 443,380 442,122 226,122 225,4 209,18 202,30 199,42 200,62 198,64 180,68 183,55 183,44 180,32 178,29 177,30 177,89 56,89 56,2" />
+  </object>
+  <object id="1358" x="433.5" y="97.5">
+   <polygon points="0,0 2,0 2,4 -2,16 -20,15 -33,18 -33,16 -22,10 -16,4" />
+  </object>
+  <object id="1359" x="159.5" y="101.5">
+   <polygon points="0,0 16,0 18,3 18,9 16,11 -4,16 -2,3" />
+  </object>
+  <object id="1360" x="303.5" y="101.5">
+   <polygon points="0,0 16,0 30,12 48,18 84,16 94,13 97,13 97,15 86,21 80,27 68,28 55,33 42,44 -9,44 -9,41 -4,33 -2,26 -2,3" />
+  </object>
+  <object id="1361" x="512.5" y="165.5">
+   <polygon points="0,0 14,0 16,3 16,9 0,23 -8,38 -10,47 -10,58 -7,70 1,83 1,89 -6,100 -7,106 -9,106 -10,100 -17,89 -16,67 -19,55 -26,43 -35,34 -48,27 -48,15 -30,16 -21,14 -12,10" />
+  </object>
+  <object id="1362" x="1039.5" y="197.5">
+   <polygon points="0,0 16,0 25,7 33,10 33,12 1,12 -2,9 -3,3 -3,1" />
+  </object>
+  <object id="1363" x="1119.5" y="197.5">
+   <polygon points="0,0 16,0 18,3 18,9 16,11 -17,12 -17,10 -9,7" />
+  </object>
+  <object id="1364" x="503.5" y="294.5">
+   <polygon points="0,0 2,0 3,6 10,18 14,34 11,34 6,30 -6,26 -8,24 -8,18 -1,6" />
+  </object>
+  <object id="1365" x="529.5" y="344.5">
+   <polygon points="0,0 3,0 14,7 23,9 23,20 7,20 5,18 4,10" />
+  </object>
+  <object id="1366" x="1146.5" y="580.5">
+   <polygon points="0,0 83,3 83,5 70,17 109,57 109,182 132,209 133,533 104,534 92,563 59,573 51,573 37,561 11,561 -32,590 -38,605 -54,610 -69,630 -109,648 -142,658 -165,699 -311,699 -525,695 -602,695 -602,692 -595,685 -597,659 -602,658 -627,662 -638,662 -650,648 -666,614 -695,597 -724,583 -744,569 -763,565 -764,575 -792,575 -790,560 -792,559 -792,546 -790,544 -790,509 -723,509 -663,512 -632,526 -628,556 -608,590 -575,593 -554,606 -435,614 -364,617 -272,594 -242,563 -171,557 -147,521 -138,476 -139,474 -160,473 -169,417 -169,409 -116,405 -111,379 -90,379 -86,384 -58,385 -58,396 -54,400 49,400 53,396 53,375 47,369 44,369 39,372 17,372 15,370 12,370 10,372 -15,372 -17,370 -20,370 -22,372 -47,372 -49,370 -52,370 -58,376 -80,376 -88,375 -91,372 -109,372 -96,297 -38,287 -38,193 -66,162 -71,129 -71,120 -6,6" />
+  </object>
+  <object id="1367" x="298.5" y="1092.5">
+   <polygon points="0,0 2,0 2,20 0,20" />
+  </object>
+  <object id="1368" x="298.5" y="1124.5">
+   <polygon points="0,0 2,0 2,15 0,15" />
+  </object>
+  <object id="1369" x="253.5" y="1147.5">
+   <polygon points="0,0 16,8 34,10 38,14 38,17 34,21 21,22 0,2" />
+  </object>
+ </objectgroup>
+ <objectgroup id="175" name="Collision_Pohon">
+  <object id="1230" x="160.5" y="102">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1231" x="304.5" y="102">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1232" x="466" y="54">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1233" x="23" y="134">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1234" x="418" y="102">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1235" x="370" y="118">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1236" x="1040.5" y="198">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1237" x="1120.5" y="198">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1238" x="513" y="166">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1239" x="178" y="230">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1240" x="498" y="246">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1241" x="66" y="502">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1242" x="505.5" y="482">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1243" x="226" y="518">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1244" x="113" y="534">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1245" x="162" y="566">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1246" x="978" y="614">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1247" x="1072.5" y="662">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1248" x="224.5" y="694">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1249" x="82" y="742">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1250" x="1024.5" y="774">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1251" x="571" y="837">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1252" x="18" y="918">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1253" x="747" y="901">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1254" x="923" y="901">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1255" x="763" y="949">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1256" x="57.5" y="994">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1257" x="121.5" y="994">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1258" x="281.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1259" x="73.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1260" x="274" y="1158">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1261" x="169" y="1109">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1262" x="201" y="1125">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1263" x="233" y="1141">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1264" x="1250" y="1206">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1265" x="361" y="1157">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1266" x="178" y="1238">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1267" x="226" y="1238">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1268" x="1058" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1269" x="1106" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1270" x="1154" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1271" x="1202" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1272" x="377" y="1221">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1273" x="441" y="1221">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1274" x="1250" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1275" x="409" y="1269">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1276" x="521" y="1269">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1277" x="478" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1278" x="112.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1279" x="320.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1280" x="816.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1281" x="890.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1282" x="960.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1283" x="240.5" y="166">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1284" x="464.5" y="182">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1285" x="1072.5" y="246">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1286" x="79" y="278">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1287" x="272.5" y="278">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1288" x="513" y="166">
+   <polygon points="0,0 7,0 9,4 9,7 7,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1289" x="498" y="310">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1290" x="1001.5" y="290">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1291" x="1104.5" y="406">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1292" x="1033.5" y="482">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1293" x="537.5" y="498">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1294" x="150" y="582">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1295" x="241" y="692">
+   <polygon points="0,0 1,0 3,4 3,7 1,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1296" x="459" y="629">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1297" x="811" y="629">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1298" x="969.5" y="658">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1299" x="777.5" y="754">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1300" x="496.5" y="822">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1301" x="158.5" y="774">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1302" x="18" y="822">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1303" x="539" y="805">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1304" x="1033" y="805">
+   <polygon points="0,0 13,0 15,4 15,7 13,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1305" x="699" y="837">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1306" x="747" y="837">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1307" x="537.5" y="930">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1308" x="697.5" y="978">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1309" x="123" y="994">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1310" x="18.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1311" x="73.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1312" x="233.5" y="1042">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1313" x="505.5" y="1058">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1314" x="377.5" y="1074">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1315" x="427" y="1061">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1316" x="873.5" y="1090">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1317" x="955" y="1061">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1318" x="827" y="1093">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1319" x="827" y="1141">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1320" x="18" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1321" x="66" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1322" x="114" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1323" x="162" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1324" x="210" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1325" x="258" y="1270">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1326" x="1265" y="1222">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1327" x="1236.5" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1328" x="1045" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1329" x="1093" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1330" x="1141" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1331" x="1189" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1332" x="1261" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1333" x="997" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1334" x="64.5" y="150">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1335" x="81" y="276">
+   <polygon points="0,0 1,0 3,4 3,7 1,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1336" x="272.5" y="278">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1337" x="13" y="342">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1338" x="21" y="406">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1339" x="1090" y="470">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1340" x="489.5" y="514">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1341" x="121" y="710">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1342" x="160.5" y="774">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1343" x="18" y="918">
+   <polygon points="0,0 12,0 14,4 14,7 12,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1344" x="1001.5" y="898">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1345" x="25.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1346" x="121.5" y="1026">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1347" x="5" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1348" x="37" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1349" x="85" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1350" x="133" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1351" x="181" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1352" x="229" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1353" x="277" y="1270">
+   <polygon points="0,0 6,0 8,4 8,7 6,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1354" x="777.5" y="514">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+  <object id="1355" x="537.5" y="354">
+   <polygon points="0,0 14,0 16,4 16,7 14,9 0,9 -2,7 -2,4" />
+  </object>
+ </objectgroup>
+ <objectgroup id="174" name="Collision_Semak">
+  <object id="1217" x="310.48" y="902.4">
+   <polygon points="0,0 -2.96,5.08 -10.7,8.22 -20.26,8.22 -28,5.08 -30.96,0 -28,-5.08 -20.26,-8.22 -10.7,-8.22 -2.96,-5.08" />
+  </object>
+  <object id="1218" x="230.48" y="966.4">
+   <polygon points="0,0 -2.96,5.08 -10.7,8.22 -20.26,8.22 -28,5.08 -30.96,0 -28,-5.08 -20.26,-8.22 -10.7,-8.22 -2.96,-5.08" />
+  </object>
+  <object id="1219" x="974.3" y="1099.26">
+   <polygon points="0,0 -1.85,2.49 -6.3,3.52 -10.75,2.49 -12.6,0 -10.75,-2.49 -6.3,-3.52 -1.85,-2.49" />
+  </object>
+  <object id="1220" x="761.99" y="769.1">
+   <polygon points="0,0 -3.53,6.82 -12.78,11.04 -24.2,11.04 -33.45,6.82 -36.98,0 -33.45,-6.82 -24.2,-11.04 -12.78,-11.04 -3.53,-6.82" />
+  </object>
+  <object id="1221" x="146.6" y="264.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1222" x="194.6" y="296.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1223" x="130.6" y="312.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1224" x="210.6" y="328.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1225" x="162.6" y="360.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1226" x="114.6" y="376.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1227" x="146.6" y="408.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1228" x="194.6" y="456.18">
+   <polygon points="0,0 -3.69,5.2 -12.6,7.36 -21.51,5.2 -25.2,0 -21.51,-5.2 -12.6,-7.36 -3.69,-5.2" />
+  </object>
+  <object id="1229" x="777.99" y="481.1">
+   <polygon points="0,0 -3.53,6.82 -12.78,11.04 -24.2,11.04 -33.45,6.82 -36.98,0 -33.45,-6.82 -24.2,-11.04 -12.78,-11.04 -3.53,-6.82" />
+  </object>
+ </objectgroup>
+ <objectgroup id="173" name="Collision_Pagar">
+  <object id="1183" x="319.5" y="146.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 40,6 42,5 42,0 44,0 45,6 47,5 47,0 50,0 51,6 53,5 53,0 55,0 56,6 58,5 58,0 60,0 61,6 63,5 63,0 66,0 67,6 69,5 69,0 71,0 72,6 74,5 74,0 76,0 77,6 79,5 79,0 82,0 83,6 85,5 85,0 87,0 88,6 90,5 90,0 92,0 93,6 95,5 95,0 98,0 99,6 101,5 101,0 103,0 104,6 106,5 106,0 108,0 109,6 111,5 111,0 114,0 115,6 117,5 117,0 119,0 120,6 122,5 122,0 124,0 125,6 127,5 127,0 130,0 131,6 133,5 133,0 135,0 136,6 138,5 138,0 140,0 141,6 143,5 143,0 146,0 147,7 149,6 149,0 151,0 152,7 154,6 154,0 156,0 157,7 159,6 159,0 161,0 160,15 162,16 163,22 165,21 165,16 167,16 168,22 170,21 170,16 172,16 173,22 175,21 175,16 178,16 179,22 181,21 181,16 183,16 184,22 186,21 186,16 188,16 189,22 191,21 191,16 193,16 193,29 145,30 144,14 1,14" />
+  </object>
+  <object id="1184" x="799.5" y="146.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 40,6 42,5 42,0 44,0 45,6 47,5 47,0 50,0 51,6 53,5 53,0 55,0 56,6 58,5 58,0 60,0 61,6 63,5 63,0 66,0 67,6 69,5 69,0 71,0 72,6 74,5 74,0 76,0 77,6 79,5 79,0 82,0 83,6 85,5 85,0 87,0 88,6 90,5 90,0 92,0 93,6 95,5 95,0 98,0 99,6 101,5 101,0 103,0 104,6 106,5 106,0 108,0 109,6 111,5 111,0 114,0 115,6 117,5 117,0 119,0 120,6 122,5 122,0 124,0 125,6 127,5 127,0 130,0 131,6 133,5 133,0 135,0 136,6 138,5 138,0 140,0 141,6 143,5 143,0 146,0 147,6 149,5 149,0 151,0 152,6 154,5 154,0 156,0 157,6 159,5 159,0 162,0 163,6 165,5 165,0 167,0 168,6 170,5 170,0 172,0 173,6 175,5 175,0 177,0 177,13 1,14" />
+  </object>
+  <object id="1185" x="847.5" y="210.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 40,6 42,5 42,0 44,0 45,6 47,5 47,0 50,0 51,6 53,5 53,0 55,0 56,6 58,5 58,0 60,0 61,6 63,5 63,0 66,0 67,6 69,5 69,0 71,0 72,6 74,5 74,0 76,0 77,6 79,5 79,0 82,0 83,6 85,5 85,0 87,0 88,6 90,5 90,0 92,0 93,6 95,5 95,0 98,0 99,6 101,5 101,0 103,0 104,6 106,5 106,0 108,0 109,6 111,5 111,0 114,0 115,6 117,5 117,0 119,0 120,6 122,5 122,0 124,0 125,6 127,5 127,0 130,0 131,6 133,5 133,0 135,0 136,6 138,5 138,0 140,0 141,6 143,5 143,0 146,0 147,6 149,5 149,0 151,0 152,6 154,5 154,0 156,0 157,6 159,5 159,0 162,0 163,6 165,5 165,0 167,0 168,6 170,5 170,0 172,0 173,6 175,5 175,0 178,0 179,6 181,5 181,0 183,0 184,6 186,5 186,0 188,0 189,6 191,5 191,0 194,0 195,6 197,5 197,0 199,0 200,6 202,5 202,0 204,0 205,6 207,5 207,0 209,0 209,13 1,14" />
+  </object>
+  <object id="1186" x="213.5" y="383.5">
+   <polygon points="0,0 11,0 11,4 4,6 -4,14 -5,20 -8,22 -8,40 -6,41 -6,48 -20,49 -21,41 -19,40 -19,10 -8,10" />
+  </object>
+  <object id="1187" x="265.5" y="386.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 8,0 9,6 11,5 11,0 13,0 14,6 16,5 16,0 18,0 19,6 21,5 21,0 24,0 25,6 27,5 27,0 29,0 30,6 32,5 32,0 34,0 35,6 37,5 37,0 40,0 41,6 43,5 43,0 45,0 46,6 48,5 48,0 50,0 51,6 53,5 53,0 56,0 57,6 59,5 59,0 61,0 62,6 64,5 64,0 66,0 67,6 69,5 69,0 72,0 73,6 75,5 75,0 77,0 78,6 80,5 80,0 82,0 83,6 85,5 85,0 88,0 89,6 91,5 91,0 93,0 94,6 96,5 96,0 98,0 99,6 101,5 101,0 104,0 105,6 107,5 107,0 109,0 110,6 112,5 112,0 114,0 115,6 117,5 117,0 120,0 121,6 123,5 123,0 125,0 126,6 128,5 128,0 130,0 131,6 133,5 133,0 136,0 137,6 139,5 139,0 141,0 141,6 145,7 145,126 140,126 139,14 1,15 1,111 3,118 5,117 5,112 8,112 9,118 11,117 11,112 13,112 13,118 17,119 18,165 20,166 21,160 24,160 24,165 26,166 27,160 29,160 29,165 31,166 32,160 34,160 34,165 36,166 37,160 40,160 40,165 42,166 43,160 45,160 45,165 47,166 48,160 50,160 50,165 52,166 53,160 56,160 56,165 58,166 59,160 61,160 61,165 63,166 64,160 66,160 66,165 68,166 69,160 72,160 72,165 74,166 75,160 77,160 77,165 79,166 80,160 82,160 82,165 84,166 85,160 88,160 88,165 90,166 91,160 93,160 93,165 95,166 96,160 98,160 98,165 100,166 101,160 103,160 102,174 12,174 12,127 -4,126 -4,7 0,6" />
+  </object>
+  <object id="1188" x="959.5" y="386.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 39,6 43,7 43,142 38,142 38,15 1,14" />
+  </object>
+  <object id="1189" x="873.5" y="418.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 7,13 1,15 1,94 -4,94 -4,7 0,6" />
+  </object>
+  <object id="1190" x="593.5" y="549.5">
+   <polygon points="0,0 2,0 3,3 4,1 41,1 42,3 43,0 45,0 45,8 44,11 40,11 39,9 6,9 5,11 1,11" />
+  </object>
+  <object id="1191" x="641.5" y="549.5">
+   <polygon points="0,0 2,0 3,3 4,1 41,1 42,3 43,0 45,0 45,8 44,11 40,11 39,9 6,9 5,11 1,11" />
+  </object>
+  <object id="1192" x="825.5" y="562.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 7,13 1,15 1,79 3,86 5,85 5,80 7,80 6,94 -4,94 -4,7 0,6" />
+  </object>
+  <object id="1193" x="559.5" y="578.5">
+   <polygon points="0,0 3,0 3,4 0,4" />
+  </object>
+  <object id="1194" x="703.5" y="578.5">
+   <polygon points="0,0 3,0 3,4 0,4" />
+  </object>
+  <object id="1195" x="562.5" y="587.5">
+   <polygon points="0,0 12,1 11,35 -3,34 -3,30 -1,29" />
+  </object>
+  <object id="1196" x="706.5" y="587.5">
+   <polygon points="0,0 12,1 11,35 -3,34 -3,30 -1,29" />
+  </object>
+  <object id="1197" x="573.5" y="626.5">
+   <polygon points="0,0 3,0 3,4 0,4" />
+  </object>
+  <object id="1198" x="703.5" y="626.5">
+   <polygon points="0,0 3,0 3,4 0,4" />
+  </object>
+  <object id="1199" x="562.5" y="635.5">
+   <polygon points="0,0 12,1 12,29 14,30 14,34 -1,34" />
+  </object>
+  <object id="1200" x="706.5" y="635.5">
+   <polygon points="0,0 12,1 11,35 -3,34 -3,30 -1,29" />
+  </object>
+  <object id="1201" x="593.5" y="693.5">
+   <polygon points="0,0 2,0 3,3 4,1 41,1 42,3 43,0 45,0 45,8 44,11 40,11 39,9 6,9 5,11 1,11" />
+  </object>
+  <object id="1202" x="641.5" y="693.5">
+   <polygon points="0,0 2,0 3,3 4,1 41,1 42,3 43,0 45,0 45,8 44,11 40,11 39,9 6,9 5,11 1,11" />
+  </object>
+  <object id="1203" x="447.5" y="706.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 7,6 11,7 11,46 6,46 6,15 0,13" />
+  </object>
+  <object id="1204" x="825.5" y="706.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 8,0 9,6 11,5 11,0 13,0 14,6 16,5 16,0 18,0 19,6 21,5 21,0 24,0 25,6 27,5 27,0 29,0 30,6 32,5 32,0 34,0 35,6 37,5 37,0 40,0 41,6 43,5 43,0 45,0 46,6 48,5 48,0 50,0 51,6 53,5 53,0 56,0 57,6 59,5 59,0 61,0 62,6 64,5 64,0 66,0 67,6 69,5 69,0 72,0 73,6 75,5 75,0 77,0 78,6 80,5 80,0 82,0 83,6 85,5 85,0 88,0 89,6 91,5 91,0 93,0 94,6 96,5 96,0 98,0 99,6 101,5 101,0 104,0 105,6 107,5 107,0 109,0 110,6 112,5 112,0 114,0 115,6 117,5 117,0 120,0 121,6 123,5 123,0 125,0 126,6 128,5 128,0 130,0 131,6 133,5 133,0 136,0 137,6 139,5 139,0 141,0 142,6 144,5 144,0 146,0 147,6 149,5 149,0 152,0 153,6 155,5 155,0 157,0 157,6 161,7 161,46 156,46 155,14 2,14 1,62 -4,62 -4,7 0,6" />
+  </object>
+  <object id="1205" x="297.5" y="722.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 7,13 1,15 1,46 -4,46 -4,7 0,6" />
+  </object>
+  <object id="1206" x="89.5" y="770.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 8,0 9,6 11,5 11,0 13,0 14,6 16,5 16,0 18,0 19,6 21,5 21,0 24,0 25,6 27,5 27,0 29,0 30,6 32,5 32,0 34,0 35,6 37,5 37,0 40,0 41,6 43,5 43,0 45,0 46,6 48,5 48,0 50,0 51,6 53,5 53,0 56,0 57,6 59,5 59,0 61,0 62,6 64,5 64,0 66,0 67,6 69,5 69,0 72,0 73,6 75,5 75,0 77,0 78,6 80,5 80,0 82,0 83,6 85,5 85,0 88,0 89,6 91,5 91,0 93,0 94,6 96,5 96,0 98,0 99,6 101,5 101,0 104,0 105,6 107,5 107,0 109,0 110,6 112,5 112,0 114,0 115,6 117,5 117,0 120,0 121,6 123,5 123,0 125,0 126,6 128,5 128,0 130,0 131,6 133,5 133,0 136,0 137,7 139,6 139,0 141,0 142,7 144,6 144,0 146,0 147,7 149,6 149,0 152,0 153,6 155,5 155,0 157,0 158,6 160,5 160,0 162,0 163,6 165,5 165,0 168,0 169,6 171,5 171,0 173,0 173,6 177,7 177,62 172,62 171,14 151,14 151,25 146,30 139,30 134,25 131,30 121,29 120,18 122,18 124,22 129,22 131,18 135,16 134,14 2,14 1,143 3,150 5,149 5,144 8,144 9,150 11,149 11,144 13,144 14,150 16,149 16,144 18,144 19,150 21,149 21,144 24,144 25,150 27,149 27,144 29,144 30,150 32,149 32,144 34,144 35,150 37,149 37,144 40,144 41,150 43,149 43,144 45,144 46,150 48,149 48,144 50,144 51,150 53,149 53,144 56,144 57,150 59,149 59,144 61,144 62,150 64,149 64,144 66,144 67,150 69,149 69,144 72,144 73,150 75,149 75,144 77,144 78,150 80,149 80,144 82,144 83,150 85,149 85,144 88,144 89,150 91,149 91,144 93,144 94,150 96,149 96,144 98,144 99,150 101,149 101,144 104,144 105,150 107,149 107,144 109,144 110,150 112,149 112,144 114,144 115,150 117,149 117,144 120,144 121,150 123,149 123,144 125,144 126,150 128,149 128,144 130,144 131,150 133,149 133,144 136,144 137,150 139,149 139,144 141,144 142,150 144,149 144,144 146,144 147,150 149,149 149,144 152,144 153,150 155,149 155,144 157,144 158,150 160,149 160,144 162,144 163,150 165,149 165,144 168,144 168,149 170,150 172,143 172,119 177,119 177,158 -4,158 -4,7 0,6" />
+  </object>
+  <object id="1207" x="309.5" y="793.5">
+   <polygon points="0,0 5,0 5,24 7,31 9,30 9,25 11,25 10,39 0,39" />
+  </object>
+  <object id="1208" x="127.5" y="803.5">
+   <polygon points="0,0 2,0 7,5 10,5 15,0 17,0 16,10 12,13 3,12 0,8" />
+  </object>
+  <object id="1209" x="815.5" y="818.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 33,0 33,13 1,14" />
+  </object>
+  <object id="1210" x="1007.5" y="818.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 40,6 42,5 42,0 44,0 45,6 47,5 47,0 50,0 51,6 53,5 53,0 55,0 56,6 58,5 58,0 60,0 61,6 63,5 63,0 66,0 67,6 69,5 69,0 71,0 72,6 74,5 74,0 76,0 77,6 79,5 79,0 82,0 83,6 85,5 85,0 87,0 88,6 90,5 90,0 92,0 93,6 95,5 95,0 97,0 97,13 1,14" />
+  </object>
+  <object id="1211" x="111.5" y="835.5">
+   <polygon points="0,0 2,0 7,5 10,5 15,0 17,0 16,10 12,13 3,12 0,8" />
+  </object>
+  <object id="1212" x="479.5" y="882.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,7 21,6 21,0 23,0 23,6 27,7 28,21 30,22 31,16 34,16 34,21 36,22 37,16 39,16 39,22 43,23 44,101 46,102 47,96 50,96 50,101 52,102 53,96 55,96 55,101 57,102 58,96 60,96 60,101 62,102 63,96 66,96 66,101 68,102 69,96 71,96 71,101 73,102 74,96 76,96 76,101 78,102 79,96 82,96 82,101 84,102 85,96 87,96 87,101 89,102 90,96 92,96 92,101 94,102 95,96 98,96 98,101 100,102 101,96 103,96 103,101 107,102 107,110 38,110 38,31 17,30 17,15 1,14" />
+  </object>
+  <object id="1213" x="911.5" y="882.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 7,0 8,6 10,5 10,0 12,0 13,6 15,5 15,0 18,0 19,6 21,5 21,0 23,0 24,6 26,5 26,0 28,0 29,6 31,5 31,0 34,0 35,6 37,5 37,0 39,0 39,6 43,7 43,110 38,110 38,15 1,14" />
+  </object>
+  <object id="1214" x="361.5" y="914.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 8,0 9,6 11,5 11,0 13,0 14,6 16,5 16,0 18,0 19,6 21,5 21,0 24,0 25,6 27,5 27,0 29,0 30,6 32,5 32,0 34,0 35,6 37,5 37,0 40,0 41,6 43,5 43,0 45,0 46,6 48,5 48,0 50,0 51,6 53,5 53,0 56,0 57,6 59,5 59,0 61,0 62,6 64,5 64,0 66,0 67,6 69,5 69,0 72,0 73,6 75,5 75,0 77,0 78,6 80,5 80,0 82,0 83,6 85,5 85,0 88,0 89,6 91,5 91,0 93,0 94,6 96,5 96,0 98,0 99,6 101,5 101,0 104,0 105,6 107,5 107,0 109,0 110,6 112,5 112,0 114,0 115,6 117,5 117,0 120,0 121,6 123,5 123,0 125,0 126,6 128,5 128,0 130,0 131,6 133,5 133,0 135,0 135,13 2,14 1,62 -4,62 -4,7 0,6" />
+  </object>
+  <object id="1215" x="735.5" y="1033.5">
+   <polygon points="0,0 65,0 66,14 68,15 69,9 71,9 71,15 75,16 75,135 38,135 38,127 42,126 42,121 44,121 45,127 47,126 47,121 50,121 51,127 53,126 53,121 55,121 56,127 58,126 58,121 60,121 61,127 63,126 63,121 66,121 67,127 69,126 70,24 65,24 65,55 0,55" />
+  </object>
+  <object id="1216" x="553.5" y="1042.5">
+   <polygon points="0,0 2,0 3,6 5,5 5,0 8,0 9,6 11,5 11,0 13,0 14,6 16,5 16,0 18,0 19,6 21,5 21,0 24,0 25,6 27,5 27,0 29,0 30,6 32,5 32,0 34,0 35,6 37,5 37,0 40,0 41,6 43,5 43,0 45,0 46,6 48,5 48,0 50,0 51,6 53,5 53,0 56,0 57,6 59,5 59,0 61,0 62,6 64,5 64,0 66,0 67,6 69,5 69,0 72,0 73,6 75,5 75,0 77,0 78,6 80,5 80,0 82,0 83,6 85,5 85,0 88,0 89,6 91,5 91,0 93,0 94,6 96,5 96,0 98,0 99,6 101,5 101,0 104,0 105,6 107,5 107,0 109,0 110,6 112,5 112,0 114,0 115,6 117,5 117,0 120,0 121,6 123,5 123,0 125,0 126,6 128,5 128,0 130,0 131,6 133,5 133,0 136,0 137,6 139,5 139,0 141,0 142,6 144,5 144,0 146,0 147,6 149,5 149,0 152,0 153,6 155,5 155,0 157,0 157,5 161,6 161,14 1,15 1,111 3,118 5,117 5,112 8,112 9,118 11,117 11,112 13,112 14,118 16,117 16,112 18,112 19,118 21,117 21,112 24,112 25,118 27,117 27,112 29,112 30,118 32,117 32,112 34,112 35,118 37,117 37,112 40,112 41,118 43,117 43,112 45,112 46,118 48,117 48,112 50,112 51,118 53,117 53,112 56,112 57,118 59,117 59,112 61,112 62,118 64,117 64,112 66,112 67,118 69,117 69,112 72,112 73,118 75,117 75,112 77,112 78,118 80,117 80,112 82,112 83,118 85,117 85,112 88,112 89,118 91,117 91,112 93,112 94,118 96,117 96,112 98,112 99,118 101,117 101,112 104,112 105,118 107,117 107,112 109,112 110,118 112,117 112,112 114,112 115,118 117,117 117,112 119,112 118,126 -4,126 -4,7 0,6" />
+  </object>
+ </objectgroup>
+ <imagelayer id="2" name="Inspiration" visible="0" opacity="0.3" offsetx="-12.3333" offsety="35.3333">
+  <image source="../../Ideas/Village/idea2.png" width="1312" height="1199" />
+ </imagelayer>
+ <objectgroup id="167" name="_sumber_tabrakan_asli" visible="0" locked="1">
   <object id="364" x="1192" y="-1.33333">
    <polygon points="0,0 -1.33333,236 -60,236 -64,276 -46.6667,289.333 -45.3333,322.667 -21.3333,332 -21.3333,361.333 -33.3333,366.667 -32,412 -68,434.667 -64,481.333 -46.6667,502.667 -46.6667,520 30.6667,525.333 33.3333,500 48,492 48,462.667 58.6667,440 68,402.667 82.6667,385.333 61.3333,1.33333" />
   </object>
@@ -4809,7 +5653,4 @@
   <object id="726" x="997" y="466" width="6" height="62" />
   <object id="727" x="796" y="-3" width="396" height="100" />
  </objectgroup>
- <imagelayer id="2" name="Inspiration" visible="0" opacity="0.3" offsetx="-12.3333" offsety="35.3333">
-  <image source="../../Ideas/Village/idea2.png" width="1312" height="1199" />
- </imagelayer>
 </map>

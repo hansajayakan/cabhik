@@ -49,6 +49,7 @@ BLEND_ALPHA = 80          # keburaman (0-255) layer bermode campuran seperti 'ov
 STRIP = 4                 # tinggi irisan saat poligon tabrakan diubah jadi kotak (px peta asli)
 SPAWN_LAYERS = ("paths", "paths2")      # layer jalan: tempat pemain muncul bila tidak ada objek "Spawn"
 SPAWN_OBJECT_NAMES = ("spawn", "spawns", "spawnpoint", "spawnpoints")   # (kini: nama apa pun yang mengandung "spawn")
+JUMPABLE_LAYERS = ("pagar", "fence")    # object layer tabrakan yang boleh dilompati (lompatan tinggi), mis. Collision_Pagar
 EXIT_SIZE = (24, 14)      # ukuran area "Exit" bila di Tiled hanya berupa titik (px peta asli)
 _HOUSE_RE = re.compile(r"house[\s_\-]*0*(\d+)", re.I)
 
@@ -160,6 +161,7 @@ class GameMap:
         self.width = self.height = 0    # ukuran dunia (px, setelah scale)
         self.below = self.same = self.above = None
         self.obstacles = []             # list[pygame.Rect], px dunia
+        self.no_jump = set()            # (x,y,w,h) rintangan yang TIDAK boleh dilompati walau tipis (air, pohon, polygon)
         self.path_spawns = []           # titik dari layer jalan (px dunia)
         self.object_spawns = []         # titik dari objectgroup "Spawn" (px dunia)
         self.doors = {}                 # nomor rumah -> [Rect pemicu pintu] (px dunia)
@@ -405,6 +407,7 @@ def _steps(path, scale):
                 surf.blit(img, (x, y), ts.area(idx))
 
     rects_native = []        # tabrakan, px peta asli
+    solid_native = set()     # indeks rects_native yang tidak boleh dilompati (irisan polygon / layer bukan pagar)
     path_cells = []          # (cx, cy) px peta asli
     spawn_native = []
     doors_native = {}        # nomor rumah -> [(x, y, w, h)]
@@ -493,11 +496,17 @@ def _steps(path, scale):
                         draw_gid(surfaces[cat or "below"], gid_full, round(x), round(y - tile_h))
                     elif is_collision:
                         poly = obj.find("polygon")
+                        n0 = len(rects_native)
                         if poly is not None:
                             pts = [tuple(_f(v) for v in p.split(",")) for p in poly.get("points", "").split()]
                             rects_native.extend(_poly_rects(x, y, pts))
                         elif w > 0 and h > 0:
                             rects_native.append([math.floor(x), math.floor(y), math.ceil(w), math.ceil(h)])
+                        # Lompatan tinggi hanya melewati PAGAR: irisan polygon (air, batang pohon) tampak "tipis"
+                        # padahal bagian dari benda besar, jadi ditandai tidak bisa dilompati.
+                        # Layer tabrakan berjenis (Collision_Bangunan, Collision_Air_Hutan, ...) selain pagar: semuanya padat.
+                        if not any(k in name for k in JUMPABLE_LAYERS) and (poly is not None or name.startswith("collision_")):
+                            solid_native.update(range(n0, len(rects_native)))
                     elif is_doors:
                         hn = _house_no(obj.get("name")) or house
                         if hn is None:
@@ -569,10 +578,12 @@ def _steps(path, scale):
     yield
 
     gm.obstacles = []
-    for x, y, w, h in rects_native:
+    for i, (x, y, w, h) in enumerate(rects_native):
         left, top = math.floor(x * scale), math.floor(y * scale)
-        gm.obstacles.append(pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left),
-                                        max(1, math.ceil((y + h) * scale) - top)))
+        r = pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left), max(1, math.ceil((y + h) * scale) - top))
+        gm.obstacles.append(r)
+        if i in solid_native:
+            gm.no_jump.add(tuple(r))
     gm.path_spawns = [(cx * scale, cy * scale) for cx, cy in path_cells]
     gm.object_spawns = [(sx * scale, sy * scale) for sx, sy in spawn_native]
 
