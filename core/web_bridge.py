@@ -264,6 +264,48 @@ def xp_result():
     return _js_json("CABHIK_XP_JSON")
 
 
+# ----------------------------------------------------------------------
+# Teman / Social (fungsi JS: cabhikFriend* di static/js/game_bridge.js)
+# ----------------------------------------------------------------------
+def friends_list():
+    js_call("cabhikFriendList")
+
+
+def friends_search(query):
+    js_call("cabhikFriendSearch", str(query))
+
+
+def friend_act(op, other_id, name=""):
+    """op: 'add' | 'accept' | 'reject'."""
+    js_call("cabhikFriendAct", str(op), str(other_id), str(name))
+
+
+def friends_poll():
+    """Kosongkan antrean window.cabhikFriendEvents (list of dict)."""
+    return poll_queue("cabhikFriendEvents")
+
+
+# ----------------------------------------------------------------------
+# Shop skin (fungsi JS: cabhikShop* di static/js/game_bridge.js)
+# ----------------------------------------------------------------------
+def shop_load():
+    js_call("cabhikShopLoad")
+
+
+def shop_buy(skin_id):
+    js_call("cabhikShopBuy", str(skin_id))
+
+
+def shop_equip(role, skin_id):
+    """skin_id '' = kembali ke skin default."""
+    js_call("cabhikShopEquip", str(role), str(skin_id or ""))
+
+
+def shop_poll():
+    """Kosongkan antrean window.cabhikShopEvents (list of dict)."""
+    return poll_queue("cabhikShopEvents")
+
+
 def prompt_start(title, default="", max_len=60):
     """Buka kotak input HTML buatan sendiri (aman di iframe; window.prompt() sering diblokir). Hasil: prompt_poll()."""
     if not IS_WEB:

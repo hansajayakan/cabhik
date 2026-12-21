@@ -27,6 +27,17 @@ LOOKS = {
     "mayor": ("char_mayor.png", 17, 16, 11),
     "seer": ("char_seer.png", 17, 15, 7),
 }
+# Skin alternatif (Shop): skin_id -> (role, file). Strip skin dibuat tools/gen_skins.py dari strip default,
+# jadi jumlah frame, titik kaki & frame diam sama dengan LOOKS[role]. Skin tak dikenal -> tampilan default.
+SKINS = {
+    "villager_merah": ("villager", "char_villager_merah.png"),
+    "seer_putih": ("seer", "char_seer_putih.png"),
+    "bodyguard_jawara": ("bodyguard", "char_bodyguard_jawara.png"),
+    "hunter_rimba": ("hunter", "char_hunter_rimba.png"),
+    "mayor_beskap": ("mayor", "char_mayor_beskap.png"),
+    "cindaku_bodas": ("cindaku", "char_cindaku_bodas.png"),
+}
+
 FALLBACK_COLORS = {"cindaku": (230, 120, 20), "villager": (120, 200, 110), "bodyguard": (80, 130, 220),
                    "hunter": (200, 150, 60), "mayor": (230, 200, 70), "seer": (170, 110, 220)}
 
@@ -38,8 +49,10 @@ _cache = {}
 
 
 class SpriteSet:
-    def __init__(self, role, right, idle, anchor):
+    def __init__(self, role, right, idle, anchor, skin=None):
         self.role = role
+        self.skin = skin              # None = tampilan default
+        self.key = (role, skin)
         self.right = right
         self.left = [pygame.transform.flip(f, True, False) for f in right]
         self.idle = idle
@@ -63,13 +76,39 @@ def _fallback(role):
     return SpriteSet(role, [surf], 0, surf.get_width() // 2)
 
 
-def get(role):
-    """SpriteSet untuk `role` (di-cache). Aman dipanggil berulang."""
+def skin_for(role, skins):
+    """Skin yang dipakai untuk `role` dari peta {role: skin_id} (None = default / tidak valid)."""
+    sid = (skins or {}).get(role) if isinstance(skins, dict) else None
+    return sid if sid in SKINS and SKINS[sid][0] == role else None
+
+
+def encode_skins(skins):
+    """{role: skin_id} -> string ringkas untuk paket jaringan, mis. "seer_putih,villager_merah"."""
+    return ",".join(sorted(s for r, s in (skins or {}).items() if skin_for(r, skins) == s))
+
+
+def decode_skins(text):
+    """Kebalikan encode_skins; entri tak dikenal dibuang."""
+    out = {}
+    for sid in str(text or "").split(","):
+        sid = sid.strip()
+        if sid in SKINS:
+            out[SKINS[sid][0]] = sid
+    return out
+
+
+def get(role, skin=None):
+    """SpriteSet untuk `role` dengan skin `skin` (di-cache). Aman dipanggil berulang."""
     if role not in LOOKS:
         role = "villager"
-    if role in _cache:
-        return _cache[role]
+    if skin not in SKINS or SKINS[skin][0] != role:
+        skin = None
+    key = (role, skin)
+    if key in _cache:
+        return _cache[key]
     fname, count, anchor, idle = LOOKS[role]
+    if skin:
+        fname = SKINS[skin][1]
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "sprites", fname)
     try:
         sheet = pygame.image.load(path).convert_alpha()
@@ -83,11 +122,11 @@ def get(role):
             fr = pygame.Surface((fw, sheet.get_height()), pygame.SRCALPHA)
             fr.blit(sheet, (0, 0), (i * fw, 0, fw, sheet.get_height()))
             frames.append(fr)
-        result = SpriteSet(role, frames, min(idle, count - 1), anchor)
+        result = SpriteSet(role, frames, min(idle, count - 1), anchor, skin)
     except Exception as e:
         web_bridge.log(f"Gagal muat sprite {fname}:", e)
-        result = _fallback(role)
-    _cache[role] = result
+        result = get(role) if skin else _fallback(role)      # skin rusak/hilang -> tampilan default
+    _cache[key] = result
     return result
 
 

@@ -1,7 +1,7 @@
 import asyncio
 import time
 
-from . import web_bridge
+from . import sprites, web_bridge
 
 IS_WEB = web_bridge.IS_WEB
 
@@ -92,6 +92,7 @@ class NetworkManager:
             return
 
         jumped = bool(data.get("jump"))
+        sk = data.get("sk")
         if p_id not in self.other_players:
             self.other_players[p_id] = {
                 "current_x": data.get("x"), "current_y": data.get("y"),
@@ -100,11 +101,16 @@ class NetworkManager:
                 "role": data.get("role", "villager"),
                 "scene": data.get("scene", "village"),
                 "ghost": bool(data.get("ghost", False)),
+                "skins": sprites.decode_skins(sk),
+                "skins_code": sk or "",
                 "last_update": time.time()
             }
             if jumped:
                 self.other_players[p_id]["jump_t0"] = time.time()
         else:
+            if sk is not None and sk != self.other_players[p_id].get("skins_code"):
+                self.other_players[p_id]["skins"] = sprites.decode_skins(sk)       # diurai hanya bila berubah
+                self.other_players[p_id]["skins_code"] = sk
             scene = data.get("scene", "village")
             if scene != self.other_players[p_id].get("scene", "village"):
                 # pindah scene (masuk/keluar rumah): langsung lompat, jangan meluncur antar peta
@@ -149,7 +155,9 @@ class NetworkManager:
         out, self._events = self._events, []
         return out
 
-    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False):
+    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False,
+                      skins=""):
+        """skins = string ringkas dari sprites.encode_skins (kosong = semua default)."""
         if not self.channel or not self.my_id:
             return
 
@@ -157,15 +165,16 @@ class NetworkManager:
             web_bridge.send_position({
                 "id": player_id, "username": username,
                 "x": x, "y": y, "status": status, "role": role, "scene": scene,
-                "ghost": ghost, "jump": 1 if jump else 0
+                "ghost": ghost, "jump": 1 if jump else 0, "sk": skins or ""
             })
             return
 
         asyncio.create_task(
-            self._send_position_async(player_id, username, x, y, status, role, scene, ghost, jump)
+            self._send_position_async(player_id, username, x, y, status, role, scene, ghost, jump, skins)
         )
 
-    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False):
+    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False,
+                                   jump=False, skins=""):
         try:
             await self.channel.send_broadcast(
                 "player_move",
@@ -178,7 +187,8 @@ class NetworkManager:
                     "role": role,
                     "scene": scene,
                     "ghost": ghost,
-                    "jump": 1 if jump else 0
+                    "jump": 1 if jump else 0,
+                    "sk": skins or ""
                 }
             )
         except Exception:

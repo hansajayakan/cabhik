@@ -24,12 +24,16 @@ class Player(pygame.sprite.Sprite):
     GameMap.place_player().
     """
 
-    def __init__(self, x, y, network_manager=None, role="villager"):
+    def __init__(self, x, y, network_manager=None, role="villager", skins=None):
         super().__init__()
         self.network_manager = network_manager
         self.role = role
+        # skin yang dipakai per role ({role: skin_id}, dari Shop). Dikirim ke pemain lain bersama posisi;
+        # tiap pemain menggambar skin untuk TAMPILAN yang ia lihat (role asli tetap rahasia).
+        self.skins = {r: s for r, s in (skins or {}).items() if sprites.skin_for(r, skins) == s}
+        self.skins_code = sprites.encode_skins(self.skins)
 
-        self.sheet = sprites.get(role)
+        self.sheet = sprites.get(role, self.skins.get(role))
         self.status = "right"
         self.facing = "right"
         self.frame_index = 0.0
@@ -217,7 +221,8 @@ class Player(pygame.sprite.Sprite):
                     role=self.role,
                     scene=self.scene,
                     ghost=self.ghost,
-                    jump=self.jump_t is not None
+                    jump=self.jump_t is not None,
+                    skins=self.skins_code
                 )
                 self.last_send_time = current_time
                 self.last_status = current_status

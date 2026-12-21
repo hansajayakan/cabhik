@@ -607,8 +607,9 @@ async def run_play(screen, ctx):
         near = ([] if player.ghost else
                 [obstacles[i] for i in player.hitbox.inflate(96, 96).collidelistall(obstacles)] if obstacles else [])
         look = player.role if not play_ui.PlayHUD.badge_hidden else "villager"       # peran tersembunyi = tampak warga biasa
-        if player.sheet.role != sprites.get(look).role:
-            player.sheet = sprites.get(look)
+        want = sprites.get(look, player.skins.get(look))          # skin milikku untuk tampilan itu
+        if player.sheet is not want:
+            player.sheet = want
         player.move(keys, near, cur.width, cur.height, dt, axis=axis)
 
         qp = Q.active_points(qpoints, flow.quests.seed) if (flow and flow.quests.active) else qpoints   # titik aktif malam ini
@@ -732,7 +733,7 @@ async def run_play(screen, ctx):
                 p_data.setdefault("frame_index", 0.0)
 
                 look = sprites.look_for("ghost" if player.ghost else player.role, p_data.get("role", "villager"))
-                sset = sprites.get(look)
+                sset = sprites.get(look, (p_data.get("skins") or {}).get(look))     # skin pemain itu untuk tampilan ini
                 if status != "idle":
                     p_data["frame_index"] = (p_data["frame_index"] + sprites.ANIM_FPS * dt) % len(sset.right)
                     draw_img = sset.frame(facing, p_data["frame_index"])

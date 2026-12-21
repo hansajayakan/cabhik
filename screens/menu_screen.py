@@ -11,7 +11,7 @@ Semua dialog digambar DI ATAS menu utama (bukan layar baru), mirip menu
 multiplayer Minecraft. Layout dihitung dari ukuran layar, jadi ikut menyesuaikan
 saat jendela browser di-resize.
 """
-BUILD_VERSION = "2026-12-15-b"
+BUILD_VERSION = "2026-12-21-b"
 import asyncio
 import re
 import random
@@ -24,6 +24,9 @@ from core import menu_ui as ui
 from core import roles as R
 from core import xp as XP
 from core.audio import AUDIO
+from core.friends import Friends
+from core import shop as SH
+from core import sprites
 from core.play_ui import wrap_text as play_wrap
 from core.lobby import LobbyManager, make_code
 from core.network import NetworkManager
@@ -76,6 +79,19 @@ class MenuScreen:
         self._stats_wait = False
         self._rename_wait = False
         self._prompt_wait = False
+        self._prompt_for = None       # "rename" | "search": kotak input HTML sedang dipakai untuk apa
+
+        self.fr = Friends()           # menu Social: teman & permintaan pertemanan
+        self.social_tab = "friends"   # "friends" | "requests" | "search"
+        self.social_scroll = 0
+        self.social_list_rect = pygame.Rect(0, 0, 0, 0)
+
+        self.shop = SH.Shop(ctx)      # menu Shop: skin karakter
+        self.shop_scroll = 0
+        self.shop_list_rect = pygame.Rect(0, 0, 0, 0)
+        self._preview_cache = {}
+        if not self.shop.loaded:
+            self.shop.load()          # skin yang dipakai harus sudah diketahui sebelum game dimulai
         if not ctx.get("stats_loaded"):
             self._load_stats()
         self.m = (1.0, 2, 1, 3)       # (u, k, ks, px)
@@ -115,6 +131,7 @@ class MenuScreen:
         if self._prompt_wait:
             return
         self._prompt_wait = web_bridge.prompt_start("Nama baru (3-16 karakter: huruf, angka, _)", self.username, 16)
+        self._prompt_for = "rename"
 
     def _finish_rename(self, new):
         new = new.strip()
@@ -133,8 +150,11 @@ class MenuScreen:
             r = web_bridge.prompt_poll()
             if r:
                 self._prompt_wait = False
-                if r[0] == "ok":
+                purpose, self._prompt_for = self._prompt_for, None
+                if r[0] == "ok" and purpose == "rename":
                     self._finish_rename(r[1])
+                elif r[0] == "ok" and purpose == "search":
+                    self._do_search(r[1])
         if self._stats_wait:
             st = web_bridge.stats_result()
             if st is not None:
@@ -159,11 +179,61 @@ class MenuScreen:
                 self._rename_wait = False
                 self._say(res.get("msg", "Gagal mengganti nama"), ui.RED, 4.0)
 
+    # ------------------------------------------------------------ social: teman
+    def _open_social(self):
+        self.dialog = "social"
+        self.social_tab = "requests" if self.fr.incoming else "friends"
+        self.social_scroll = 0
+        self.fr.refresh()
+
+    def _ask_search(self):
+        if not self.fr.enabled:
+            self._say("Social hanya tersedia di versi web.", ui.YELLOW)
+            return
+        if self._prompt_wait:
+            return
+        self._prompt_wait = web_bridge.prompt_start("Cari nama pemain (minimal 2 karakter)", self.fr.query, 16)
+        self._prompt_for = "search"
+
+    def _do_search(self, text):
+        err = self.fr.search(text)
+        if err:
+            self._say(err, ui.RED, 3.0)
+        self.social_tab = "search"
+        self.social_scroll = 0
+
+    def _friend_action(self, op, other_id):
+        names = {e["id"]: e.get("username", "") for e in self.fr.entries}
+        names.update({r["id"]: r.get("username", "") for r in (self.fr.results or [])})
+        self.fr.act(op, other_id, names.get(other_id, ""))
+
+    # ------------------------------------------------------------ shop: skin
+    def _coins(self):
+        try:
+            return int(self.stats.get("coins", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _open_shop(self):
+        self.dialog = "shop"
+        self.shop_scroll = 0
+        self.shop.confirm = (None, 0.0)
+        self.shop.load()
+
+    def _shop_buy(self, skin_id):
+        known = "coins" in self.stats                     # saldo belum dimuat -> biar server yang memutuskan
+        msg = self.shop.buy(skin_id, self._coins() if known else None)
+        if msg:
+            self._say(msg[0], ui.RED if msg[1] == "err" else ui.GREEN, 3.0)
+        elif self.shop.confirming(skin_id):
+            self._say("Tekan Yakin? untuk membeli seharga %s koin" % format(self.shop.price(skin_id), ","),
+                      ui.YELLOW, SH.CONFIRM_SECONDS)
+
     # ------------------------------------------------------------ aksi
     def _back(self):
         if self.dialog == "create":
             self.dialog = "rooms"
-        elif self.dialog in ("rooms", "settings"):
+        elif self.dialog in ("rooms", "settings", "social", "shop"):
             self.dialog = None
         elif self.dialog == "roles":
             self.dialog = "lobby"
@@ -329,8 +399,27 @@ class MenuScreen:
             AUDIO.toggle_mute()
         elif name == "set_close":
             self.dialog = None
-        elif name in ("shop", "social"):
-            self._say(f"{name.capitalize()} belum tersedia (segera hadir).", ui.YELLOW)
+        elif name == "shop":
+            self._open_shop()
+        elif name == "shop_close":
+            self.dialog = None
+        elif name.startswith("shop_buy:"):
+            self._shop_buy(name.split(":", 1)[1])
+        elif name.startswith("shop_eq:"):
+            _p, role, sid = name.split(":", 2)
+            self.shop.equip(role, sid or None)
+        elif name == "social":
+            self._open_social()
+        elif name.startswith("soc_tab:"):
+            self.social_tab = name.split(":", 1)[1]
+            self.social_scroll = 0
+        elif name in ("soc_query", "soc_query_btn"):
+            self._ask_search()
+        elif name == "soc_close":
+            self.dialog = None
+        elif name.startswith(("fr_add:", "fr_acc:", "fr_rej:")):
+            op = {"fr_add": "add", "fr_acc": "accept", "fr_rej": "reject"}[name[:6]]
+            self._friend_action(op, name[7:])
         elif name == "rooms_refresh":
             self.lobby.refresh()
             self._say("Menyegarkan daftar room...", ui.WHITE)
@@ -368,17 +457,35 @@ class MenuScreen:
             self._start()
 
     # ------------------------------------------------------------ input
+    SCROLLABLE = ("rooms", "lobby", "social", "shop")
+
+    def _scroll_by(self, dy):
+        if self.dialog == "rooms":
+            self.room_scroll += dy
+        elif self.dialog == "lobby":
+            self.lobby_scroll += dy
+        elif self.dialog == "social":
+            self.social_scroll += dy
+        elif self.dialog == "shop":
+            self.shop_scroll += dy
+
+    def _scroll_rect(self):
+        if self.dialog == "rooms":
+            return self.list_rect
+        if self.dialog == "social":
+            return self.social_list_rect
+        if self.dialog == "shop":
+            return self.shop_list_rect
+        return getattr(self, "lobby_list_rect", None)
+
     def handle_event(self, ev):
         if ev.type == pygame.MOUSEMOTION:
             self.mouse = ev.pos
-            if self._touch_down is not None and self.dialog in ("rooms", "lobby"):
+            if self._touch_down is not None and self.dialog in self.SCROLLABLE:
                 if abs(ev.pos[1] - self._touch_down[1]) > int(8 * self.m[0]):
                     self._touch_drag = True
                 if self._touch_drag:                      # geser jari = gulir daftar
-                    if self.dialog == "rooms":
-                        self.room_scroll -= ev.rel[1]
-                    else:
-                        self.lobby_scroll -= ev.rel[1]
+                    self._scroll_by(-ev.rel[1])
                 return
         if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1 and self._touch_down is not None:
             pos, dragged = self._touch_down, self._touch_drag
@@ -394,17 +501,13 @@ class MenuScreen:
             if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 self._do_create()
                 return
-        if ev.type == pygame.MOUSEWHEEL and self.dialog in ("rooms", "lobby"):
-            step = ev.y * int(40 * self.m[0])
-            if self.dialog == "rooms":
-                self.room_scroll -= step
-            else:
-                self.lobby_scroll -= step
+        if ev.type == pygame.MOUSEWHEEL and self.dialog in self.SCROLLABLE:
+            self._scroll_by(-ev.y * int(40 * self.m[0]))
             return
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
             self.mouse = ev.pos
-            lst = self.list_rect if self.dialog == "rooms" else getattr(self, "lobby_list_rect", None)
-            if getattr(ev, "touch", False) and self.dialog in ("rooms", "lobby") and lst is not None \
+            lst = self._scroll_rect()
+            if getattr(ev, "touch", False) and self.dialog in self.SCROLLABLE and lst is not None \
                     and lst.collidepoint(ev.pos):
                 self._touch_down, self._touch_drag = ev.pos, False     # tunggu: tap = klik, geser = gulir
                 return
@@ -425,6 +528,19 @@ class MenuScreen:
     # ------------------------------------------------------------ update
     def update(self):
         self._poll_account()
+        for text, kind in self.fr.tick(self.dialog == "social"):
+            if kind == "new":
+                AUDIO.play("popup")
+            color = {"ok": ui.GREEN, "err": ui.RED, "new": ui.GOLD}.get(kind, ui.WHITE)
+            self._say(text, color, 3.5)
+        for text, kind in self.shop.tick():
+            if kind == "ok":
+                AUDIO.play("reward")
+            self._say(text, ui.GREEN if kind == "ok" else ui.RED, 3.5)
+        fresh, self.shop.fresh_coins = self.shop.fresh_coins, None
+        if fresh is not None:
+            self.stats = dict(self.stats, coins=fresh)             # saldo terbaru dari server (mis. setelah beli)
+            self.ctx["stats"] = self.stats
         if self.dialog == "roles" and not self.dialog_is_host():
             self.dialog = "lobby"
         msg = self.ctx.pop("menu_toast", None)
@@ -470,6 +586,10 @@ class MenuScreen:
                 self._draw_rooms(screen, W, H)
             elif self.dialog == "create":
                 self._draw_create(screen, W, H)
+            elif self.dialog == "social":
+                self._draw_social(screen, W, H)
+            elif self.dialog == "shop":
+                self._draw_shop(screen, W, H)
             elif self.dialog in ("lobby", "roles"):
                 self._draw_lobby(screen, W, H)
                 if self.dialog == "roles":
@@ -499,11 +619,20 @@ class MenuScreen:
             rect = pygame.Rect(0, 0, bw, bh)
             rect.midtop = (W // 2, y)
             ui.draw_wood_button(screen, rect, label, k, hover=(not modal and rect.collidepoint(self.mouse)))
+            if name == "social" and self.fr.incoming:     # ada yang meng-add friend -> titik merah
+                r = max(5, int(9 * u))
+                self._red_dot(screen, (rect.right - r // 2, rect.y + r // 2), r)
             if not modal:
                 self._reg(name, rect)
             y += bh + gap
 
         self._draw_account(screen, modal)
+
+    @staticmethod
+    def _red_dot(screen, center, r):
+        pygame.draw.circle(screen, ui.OUTLINE, center, r + 2)
+        pygame.draw.circle(screen, (225, 40, 40), center, r)
+        pygame.draw.circle(screen, (255, 140, 140), (center[0] - r // 3, center[1] - r // 3), max(1, r // 3))
 
     def _draw_account(self, screen, modal):
         """Kiri atas: nama + ikon pensil (ganti nama) + level dan bar XP."""
@@ -622,6 +751,250 @@ class MenuScreen:
             ("rooms_create", "Create Room", True, None),
             ("rooms_refresh", "Refresh", True, None),
             ("rooms_exit", "Exit", True, None)])
+
+    # ---- dialog: shop (skin karakter)
+    def _preview(self, role, skin, box_w, box_h):
+        """Frame diam karakter, diperbesar pas ke kotak (di-cache per ukuran)."""
+        key = (role, skin, box_w, box_h)
+        img = self._preview_cache.get(key)
+        if img is None:
+            src = sprites.get(role, skin).idle_frame("right")
+            f = min(box_w / float(src.get_width()), box_h / float(src.get_height()))
+            img = pygame.transform.scale(src, (max(1, int(src.get_width() * f)), max(1, int(src.get_height() * f))))
+            if len(self._preview_cache) > 64:
+                self._preview_cache.clear()
+            self._preview_cache[key] = img
+        return img
+
+    def _draw_shop(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 700, 560)
+        th, ths = ui.text_h(k), ui.text_h(ks)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Shop", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+        coins = ui.text_surf("Koin: %s" % format(self._coins(), ","), ks, ui.GOLD, ui.SHADOW)
+        screen.blit(coins, coins.get_rect(midright=(rect.right - px * 5, rect.y + header_h // 2)))
+        shop = self.shop
+        lst = area.inflate(-px * 2, -px * 2)
+
+        note = ""
+        if not shop.enabled:
+            note = "Shop hanya tersedia di versi web."
+        elif not shop.loaded:
+            note = shop.error or "Memuat..."
+        if note:
+            ui.draw_text(screen, ui.clip_text(note, ks, lst.w - px * 4), ks, ui.YELLOW if shop.error else ui.GRAY,
+                         (lst.centerx, lst.y + px), "midtop")
+            lst = pygame.Rect(lst.x, lst.y + ths + px * 3, lst.w, lst.h - ths - px * 3)
+        self.shop_list_rect = lst
+        can_act = shop.enabled and shop.loaded
+
+        gap = px * 2
+        card_h = max(int(96 * u), th + ths * 2 + int(38 * u) + px * 6)
+        row_h = ths + px * 3 + card_h + gap * 2
+        sbw = px * 3
+        content_h = len(SH.ROLE_ORDER) * row_h
+        max_scroll = max(0, content_h - lst.h)
+        self.shop_scroll = max(0, min(self.shop_scroll, max_scroll))
+        row_w = lst.w - (sbw + px if max_scroll else 0)
+
+        screen.set_clip(lst)
+        for i, role in enumerate(SH.ROLE_ORDER):
+            ry = lst.y + i * row_h - self.shop_scroll
+            if ry + row_h < lst.y or ry > lst.bottom:
+                continue
+            info = R.ROLES.get(role, {})
+            ui.draw_text(screen, info.get("name", role), ks, info.get("color", ui.WHITE), (lst.x + px, ry))
+            cy = ry + ths + px * 3
+            cw = (row_w - gap) // 2
+            options = [(None, SH.DEFAULT_NAME)] + [(c[0], c[2]) for c in SH.skins_of(role)]
+            for j, (sid, label) in enumerate(options[:2]):
+                card = pygame.Rect(lst.x + j * (cw + gap), cy, cw, card_h)
+                worn = shop.is_equipped(role, sid)
+                pygame.draw.rect(screen, (48, 40, 34) if worn else (34, 28, 26), card)
+                pygame.draw.rect(screen, ui.GOLD if worn else ui.OUTLINE, card, 2)
+                box = pygame.Rect(card.x + px * 2, card.y + px * 2, int(card_h * 0.62), card_h - px * 4)
+                pygame.draw.rect(screen, (24, 20, 18), box)
+                img = self._preview(role, sid, box.w - px * 2, box.h - px * 2)
+                screen.blit(img, img.get_rect(center=box.center))
+
+                tx = box.right + px * 3
+                tw = card.right - tx - px * 2
+                kn = k if ui.text_width(label, k) <= tw else ks                 # nama panjang di layar kecil
+                ui.draw_text(screen, ui.clip_text(label, kn, tw), kn, ui.WHITE, (tx, card.y + px * 2))
+                owned = sid is None or sid in shop.owned
+                if worn:
+                    status, scol = "Sedang dipakai", ui.GOLD
+                elif owned:
+                    status, scol = "Dimiliki", ui.GREEN
+                else:
+                    status, scol = "%s koin" % format(shop.price(sid), ","), ui.YELLOW
+                ui.draw_text(screen, ui.clip_text(status, ks, tw), ks, scol, (tx, card.y + px * 3 + th))
+
+                bh = int(34 * u)
+                btn = pygame.Rect(tx, card.bottom - px * 2 - bh, tw, bh)
+                if worn:
+                    bname, blabel, enabled, bcol = "shop_x:%s:%s" % (role, sid or ""), "Dipakai", False, None
+                elif owned:
+                    bname, blabel, enabled, bcol = "shop_eq:%s:%s" % (role, sid or ""), "Pakai", True, ui.GREEN
+                elif shop.confirming(sid):
+                    bname, blabel, enabled, bcol = "shop_buy:" + sid, "Yakin?", True, ui.YELLOW
+                else:
+                    bname, blabel, enabled, bcol = "shop_buy:" + sid, "Beli", True, ui.GOLD
+                enabled = enabled and can_act and not shop.busy()
+                if shop.busy() and not worn:
+                    blabel = "..."
+                visible = btn.top >= lst.y and btn.bottom <= lst.bottom       # hanya tombol yang utuh terlihat
+                kb = ks if ui.text_width(blabel, k) > btn.w - px * 6 else k
+                ui.draw_mc_button(screen, btn, blabel, kb, hover=self._hover(bname) and enabled and visible,
+                                  enabled=enabled, color=bcol)
+                if visible:
+                    self._reg(bname, btn, enabled)
+        screen.set_clip(None)
+        if max_scroll:
+            ui.draw_scrollbar(screen, pygame.Rect(lst.right - sbw, lst.y, sbw, lst.h),
+                              content_h, lst.h, self.shop_scroll)
+
+        self._footer_buttons(screen, footer, [("shop_close", "Tutup", True, None)])
+
+    # ---- dialog: social (teman / permintaan / cari pemain)
+    def _draw_social(self, screen, W, H):
+        u, k, ks, px = self.m
+        rect = self._dialog_rect(W, H, 640, 520)
+        th = ui.text_h(k)
+        header_h = th + int(30 * u)
+        footer_h = int(38 * u) + int(28 * u)
+        area, footer = ui.draw_dialog_frame(screen, rect, px, header_h, footer_h)
+        ui.draw_text(screen, "Social", k, ui.WHITE, (rect.centerx, rect.y + header_h // 2), "center")
+        fr = self.fr
+        inner = area.inflate(-px * 2, -px * 2)
+
+        # tab
+        tabs = [("friends", "Teman (%d)" % len(fr.friends)),
+                ("requests", "Permintaan (%d)" % len(fr.incoming)),
+                ("search", "Cari Pemain")]
+        gap = px * 2
+        tab_h = int(36 * u)
+        tw = (inner.w - gap * (len(tabs) - 1)) // len(tabs)
+        kt = ks if any(ui.text_width(lb, k) > tw - px * 6 for _t, lb in tabs) else k
+        for i, (tid, label) in enumerate(tabs):
+            tr = pygame.Rect(inner.x + i * (tw + gap), inner.y, tw, tab_h)
+            active = self.social_tab == tid
+            nm = "soc_tab:" + tid
+            ui.draw_mc_button(screen, tr, label, kt, hover=self._hover(nm) and not active,
+                              color=ui.GOLD if active else None)
+            if active:
+                pygame.draw.rect(screen, ui.GOLD, tr, 2)
+            if tid == "requests" and fr.incoming:
+                r = max(4, int(7 * u))
+                self._red_dot(screen, (tr.right - r, tr.y + r), r)
+            self._reg(nm, tr)
+        y = inner.y + tab_h + px * 3
+
+        # kolom cari (membuka kotak input HTML: aman di iframe dan memunculkan keyboard di HP)
+        if self.social_tab == "search":
+            box_h = int(38 * u)
+            btn_w = max(int(90 * u), ui.text_width("Cari", k) + px * 8)
+            box = pygame.Rect(inner.x, y, inner.w - btn_w - gap, box_h)
+            hov = self._hover("soc_query")
+            pygame.draw.rect(screen, (0, 0, 0), box)
+            pygame.draw.rect(screen, ui.WHITE if hov else (150, 150, 150), box, max(2, ks))
+            shown = fr.query or "Ketik nama pemain..."
+            ui.draw_text(screen, ui.clip_text(shown, k, box.w - px * 6), k,
+                         ui.WHITE if fr.query else ui.DARK_GRAY, (box.x + px * 3, box.centery), "midleft")
+            self._reg("soc_query", box)
+            find = pygame.Rect(box.right + gap, y, btn_w, box_h)
+            ui.draw_mc_button(screen, find, "Cari", k, hover=self._hover("soc_query_btn"), color=ui.GREEN)
+            self._reg("soc_query_btn", find)
+            y += box_h + px * 3
+
+        # isi daftar: (nama, keterangan, warna, [(tombol, label, aktif, warna)])
+        rows, empty = [], ""
+        if self.social_tab == "friends":
+            for e in fr.friends:
+                rows.append((e.get("username", "?"), "Teman", ui.GREEN, []))
+            for e in fr.sent:
+                rows.append((e.get("username", "?"), "Menunggu dijawab", ui.GRAY, []))
+            empty = "Belum punya teman. Cari pemain di tab Cari Pemain."
+        elif self.social_tab == "requests":
+            for e in fr.incoming:
+                busy = e["id"] in fr.busy
+                rows.append((e.get("username", "?"), "Ingin berteman denganmu", ui.YELLOW,
+                             [("fr_acc:" + e["id"], "Terima", not busy, ui.GREEN),
+                              ("fr_rej:" + e["id"], "Tolak", not busy, ui.RED)]))
+            empty = "Tidak ada permintaan pertemanan."
+        else:
+            for r in fr.results or []:
+                busy, rel = r["id"] in fr.busy, r.get("rel")
+                if rel == "friend":
+                    btn = ("fr_x:" + r["id"], "Teman", False, None)
+                elif rel == "sent":
+                    btn = ("fr_x:" + r["id"], "Terkirim", False, None)
+                elif rel == "incoming":
+                    btn = ("fr_acc:" + r["id"], "Terima", not busy, ui.GREEN)
+                else:
+                    btn = ("fr_add:" + r["id"], "Add", not busy, ui.GREEN)
+                rows.append((r.get("username", "?"), "", ui.GRAY, [btn]))
+            if fr.searching:
+                empty = "Mencari..."
+            elif fr.results is None:
+                empty = "Ketik nama pemain lalu tekan Cari."
+            else:
+                empty = 'Tidak ada pemain bernama "%s".' % fr.query
+        if not fr.enabled:
+            rows, empty = [], "Social hanya tersedia di versi web."
+        elif not fr.loaded and self.social_tab != "search":
+            rows, empty = [], (fr.error or "Memuat...")
+
+        lst = pygame.Rect(inner.x, y, inner.w, inner.bottom - y)
+        self.social_list_rect = lst
+        row_h = max(int(50 * u), th + ui.text_h(ks) + px * 7)
+        sbw = px * 3
+        content_h = len(rows) * row_h
+        max_scroll = max(0, content_h - lst.h)
+        self.social_scroll = max(0, min(self.social_scroll, max_scroll))
+        row_w = lst.w - (sbw + px if max_scroll else 0)
+        if not rows:
+            for i, line in enumerate(play_wrap(empty, ks, lst.w - px * 8)):
+                ui.draw_text(screen, ui.clip_text(line, ks, lst.w - px * 4), ks, ui.GRAY,
+                             (lst.centerx, lst.y + int(30 * u) + i * (ui.text_h(ks) + px)), "midtop")
+        screen.set_clip(lst)
+        bh = row_h - px * 5
+        for i, (name, sub, sub_col, btns) in enumerate(rows):
+            row = pygame.Rect(lst.x, lst.y + i * row_h - self.social_scroll, row_w, row_h - px)
+            if row.bottom < lst.y or row.y > lst.bottom:
+                continue
+            pygame.draw.rect(screen, (36, 30, 28), row)
+            av = pygame.Rect(row.x + px * 2, row.y + px * 2, row.h - px * 4, row.h - px * 4)
+            pygame.draw.rect(screen, ui.OUTLINE, av)
+            pygame.draw.rect(screen, ui.WOOD, av.inflate(-4, -4))
+            ui.draw_text(screen, name[:1].upper(), k, ui.GOLD, av.center, "center")
+            # tombol di kanan
+            bx = row.right - px * 2
+            visible = row.y >= lst.y and row.bottom <= lst.bottom      # hanya baris utuh yang bisa diklik
+            for bname, label, enabled, color in reversed(btns):
+                bw = max(int(84 * u), ui.text_width(label, ks) + px * 8)
+                br = pygame.Rect(bx - bw, row.centery - bh // 2, bw, bh)
+                bx = br.x - px * 2
+                ui.draw_mc_button(screen, br, label, ks, hover=self._hover(bname) and enabled and visible,
+                                  enabled=enabled, color=color)
+                if visible:
+                    self._reg(bname, br, enabled)
+            tx = av.right + px * 3
+            text_w = bx - tx - px * 2
+            if sub:
+                ui.draw_text(screen, ui.clip_text(name, k, text_w), k, ui.WHITE, (tx, row.y + px * 2))
+                ui.draw_text(screen, ui.clip_text(sub, ks, text_w), ks, sub_col, (tx, row.y + px * 3 + th))
+            else:
+                ui.draw_text(screen, ui.clip_text(name, k, text_w), k, ui.WHITE, (tx, row.centery), "midleft")
+        screen.set_clip(None)
+        if max_scroll:
+            ui.draw_scrollbar(screen, pygame.Rect(lst.right - sbw, lst.y, sbw, lst.h),
+                              content_h, lst.h, self.social_scroll)
+
+        self._footer_buttons(screen, footer, [("soc_close", "Tutup", True, None)])
 
     # ---- dialog: pengaturan
     def _draw_settings(self, screen, W, H):
@@ -878,7 +1251,7 @@ async def _begin_game(menu, ctx, lobby, username, user_id):
     ctx["flow"] = None
     await network.connect(username)
     network.my_id = user_id              # id jaringan = id pemain di daftar role/rumah (agar serangan bisa menemukan targetnya)
-    player = Player(100, 100, network_manager=network, role=role)
+    player = Player(100, 100, network_manager=network, role=role, skins=ctx.get("skins"))   # skin dari Shop
     # Rumah tiap pemain: diacak deterministik dari kode room + daftar pemain (sama di semua klien)
     houses = HouseRegistry(code, roles.keys())
     ctx["houses"] = houses

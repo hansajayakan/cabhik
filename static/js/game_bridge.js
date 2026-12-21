@@ -509,6 +509,104 @@ window.cabhikAwardXp = async function (gameId, xp, win, coins) {
     }
 };
 
+// ======================================================================
+// Teman (menu Social). Fungsi server ada di supabase/friends.sql. Semua hasil masuk ke antrean
+// window.cabhikFriendEvents (JSON string), dibaca + dikosongkan Python (core/friends.py):
+//   {kind:'list',   status:'ok|err', list:[{id,username,rel}], msg}
+//   {kind:'search', status:'ok|err', q, list:[{id,username,rel}], msg}
+//   {kind:'act',    status:'ok|err', op:'add|accept|reject', id, name, rel, msg}
+// rel: none | sent | incoming | friend
+// ======================================================================
+window.cabhikFriendEvents = [];
+
+function cabhikFriendPush(obj) {
+    window.cabhikFriendEvents.push(JSON.stringify(obj));
+}
+
+function cabhikFriendErr(e) {
+    const m = (e && e.message) || 'gagal';
+    if (/could not find the function|does not exist/i.test(m)) return 'Fitur teman belum aktif di server (jalankan supabase/friends.sql)';
+    return m;
+}
+
+window.cabhikFriendList = async function () {
+    try {
+        const { data, error } = await sb.rpc('friend_list');
+        if (error) throw error;
+        cabhikFriendPush({ kind: 'list', status: 'ok', list: data || [] });
+    } catch (e) {
+        console.warn('[CABHIK] daftar teman gagal:', e && e.message);
+        cabhikFriendPush({ kind: 'list', status: 'err', msg: cabhikFriendErr(e) });
+    }
+};
+
+window.cabhikFriendSearch = async function (q) {
+    q = String(q || '').trim();
+    try {
+        const { data, error } = await sb.rpc('friend_search', { p_q: q });
+        if (error) throw error;
+        cabhikFriendPush({ kind: 'search', status: 'ok', q: q, list: data || [] });
+    } catch (e) {
+        console.warn('[CABHIK] cari pemain gagal:', e && e.message);
+        cabhikFriendPush({ kind: 'search', status: 'err', q: q, msg: cabhikFriendErr(e) });
+    }
+};
+
+// ======================================================================
+// Shop skin (fungsi server di supabase/shop.sql). Hasil ke antrean window.cabhikShopEvents (JSON string),
+// dibaca + dikosongkan Python (core/shop.py):
+//   {kind:'state'|'buy'|'equip', status:'ok|err', skin, role, state:{coins, owned, equipped, prices}, msg}
+// ======================================================================
+window.cabhikShopEvents = [];
+
+function cabhikShopErr(e) {
+    const m = (e && e.message) || 'gagal';
+    if (/could not find the function|does not exist/i.test(m)) return 'Shop belum aktif di server (jalankan supabase/shop.sql)';
+    if (/failed to fetch|network/i.test(m)) return 'Koneksi terputus, coba lagi';
+    return m;
+}
+
+async function cabhikShopCall(kind, rpc, args, extra) {
+    const base = Object.assign({ kind: kind }, extra || {});
+    try {
+        const { data, error } = await sb.rpc(rpc, args || {});
+        if (error) throw error;
+        window.cabhikShopEvents.push(JSON.stringify(Object.assign(base, { status: 'ok', state: data || {} })));
+    } catch (e) {
+        console.warn('[CABHIK] shop ' + kind + ' gagal:', e && e.message);
+        window.cabhikShopEvents.push(JSON.stringify(Object.assign(base, { status: 'err', msg: cabhikShopErr(e) })));
+    }
+}
+
+window.cabhikShopLoad = function () {
+    return cabhikShopCall('state', 'shop_state');
+};
+
+window.cabhikShopBuy = function (skinId) {
+    return cabhikShopCall('buy', 'buy_skin', { p_skin: String(skinId) }, { skin: String(skinId) });
+};
+
+// skinId '' = kembali ke skin default
+window.cabhikShopEquip = function (role, skinId) {
+    return cabhikShopCall('equip', 'equip_skin', { p_role: String(role), p_skin: String(skinId || '') },
+        { role: String(role), skin: String(skinId || '') });
+};
+
+// op: 'add' (kirim permintaan) | 'accept' | 'reject' (jawab permintaan masuk)
+window.cabhikFriendAct = async function (op, otherId, name) {
+    const base = { kind: 'act', op: String(op), id: String(otherId), name: String(name || '') };
+    try {
+        const res = (op === 'add')
+            ? await sb.rpc('friend_request', { p_target: String(otherId) })
+            : await sb.rpc('friend_respond', { p_other: String(otherId), p_accept: op === 'accept' });
+        if (res.error) throw res.error;
+        cabhikFriendPush(Object.assign(base, { status: 'ok', rel: String(res.data || '') }));
+    } catch (e) {
+        console.warn('[CABHIK] aksi teman gagal:', op, e && e.message);
+        cabhikFriendPush(Object.assign(base, { status: 'err', msg: cabhikFriendErr(e) }));
+    }
+};
+
 
 // ======================================================================
 // Audio versi web: HTML5 Audio (BUKAN pygame.mixer). Mixer pygbag memakai ScriptProcessorNode di thread utama
@@ -588,7 +686,7 @@ window.cabhikSfx = function (name, vol) {
 // ---------------------------------------------------------------------------
 // Input teks buatan sendiri (window.prompt() diblokir di iframe tanpa allow-modals)
 // ---------------------------------------------------------------------------
-window.CABHIK_JS_VERSION = '2026-12-15-b';
+window.CABHIK_JS_VERSION = '2026-12-21-b';
 console.log('[CABHIK] game_bridge.js versi ' + window.CABHIK_JS_VERSION + (window.self !== window.top ? ' (di dalam iframe)' : ''));
 
 window.cabhikTextPrompt = function (title, def, maxLen) {
