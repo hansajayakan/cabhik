@@ -34,6 +34,17 @@ async def custom_site():
     appdir = Path(f"/data/data/{bundle}") # /data/data/{{cookiecutter.archive}}
     appdir.mkdir()
 
+    # CABHIK anti-cache: tunggu revalidasi paket game di <head> selesai (maks ~30 dtk), supaya yang dibuka
+    # di bawah adalah versi terbaru dari server, bukan salinan lama di cache browser.
+    for _ in range(320):
+        try:
+            ready = platform.window.CABHIK_PKG_READY
+        except Exception:
+            break
+        if ready is None or str(ready).lower() not in ("false", "0"):
+            break
+        await asyncio.sleep(.1)
+
     # unpack filesystem from compressed archive into work dir
     if platform.window.location.host.find('.itch.zone')>0:
         import zipfile
@@ -245,7 +256,31 @@ function show_infobox() {
 
     <!-- ===== CABHIK: font & style login/signup ===== -->
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Quicksand:wght@400;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+    <!-- ===== CABHIK: anti-cache otomatis (pemain tidak perlu hapus cache setelah update) =====
+         * css/js kecil dimuat dengan ?v=<waktu> -> selalu versi terbaru
+         * paket game (.tar.gz, ~2 MB) DIREVALIDASI ke server (cache:'no-cache'): bila tidak berubah server
+           menjawab 304 tanpa mengirim ulang isinya; bila berubah, versi baru diunduh sekali dan cache diganti.
+           custom_site() (Python di atas) menunggu CABHIK_PKG_READY sebelum membuka paket.
+         * index.html ikut direvalidasi di latar supaya kunjungan berikutnya memakai halaman terbaru.
+         Semua bagian aman-gagal: bila error, halaman tetap jalan seperti biasa. -->
+    <script>
+    (function () {
+        var t = String(Date.now());
+        window.CABHIK_LOAD_T = t;
+        window.CABHIK_PKG_READY = false;
+        function done() { window.CABHIK_PKG_READY = true; }
+        try {
+            var pkg = (location.host.indexOf('.itch.zone') > 0 ? '{{cookiecutter.archive}}.apk' : '{{cookiecutter.archive}}.tar.gz');
+            fetch(pkg, { cache: 'no-cache' })
+                .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+                .then(done, done);
+            setTimeout(done, 30000);                       // jaringan macet: jangan tahan game selamanya
+        } catch (e) { done(); }
+        try { fetch(location.href.split('#')[0], { cache: 'no-cache' }).catch(function () { }); } catch (e) { }
+        document.write('<link rel="stylesheet" href="css/style.css?v=' + t + '">');
+    })();
+    </script>
+    <noscript><link rel="stylesheet" href="css/style.css"></noscript>
     <style>
         #cabhik-auth-overlay {
             position: fixed;
@@ -620,8 +655,14 @@ frameborder="1"
 
     <!-- ===== CABHIK: Supabase + jembatan JS<->Python ===== -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="js/auth.js"></script>
-    <script src="js/game_bridge.js"></script>
+    <script>
+        // CABHIK anti-cache: ?v=<waktu muat> (lihat <head>); urutan tetap: auth.js lalu game_bridge.js
+        (function () {
+            var v = window.CABHIK_LOAD_T || String(Date.now());
+            document.write('<script src="js/auth.js?v=' + v + '"><\/script>');
+            document.write('<script src="js/game_bridge.js?v=' + v + '"><\/script>');
+        })();
+    </script>
     <script>
         // CABHIK: Buka MM.UME pada interaksi user pertama di browser (Chrome/Edge/Firefox)
         function unlockCabhikMedia() {
