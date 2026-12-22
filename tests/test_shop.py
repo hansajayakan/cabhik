@@ -177,3 +177,10 @@ def test_confirm_expires():
     s.loaded = True
     s.confirm = ("seer_putih", time.time() - 0.1)
     assert not s.confirming("seer_putih")
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
