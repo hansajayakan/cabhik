@@ -1,7 +1,7 @@
 import asyncio
 import time
 
-from . import web_bridge
+from . import sprites, web_bridge
 
 IS_WEB = web_bridge.IS_WEB
 
@@ -74,7 +74,12 @@ class NetworkManager:
         p_id = data.get("id")
         if p_id and p_id == self.my_id:
             # pesan dengan id-ku datang dari luar = akun yang sama aktif di tab/perangkat lain
-            self.duplicate_seen = time.time()
+            # Satu paket nyasar (mis. tab lama yang masih terbuka di latar belakang) bukan duplikat sungguhan:
+            # baru dianggap duplikat bila berulang >= 3 kali dalam 10 detik (heartbeat tab lain tiap <= 3 dtk).
+            now = time.time()
+            self._dup_hits = [t for t in getattr(self, "_dup_hits", []) if now - t < 10.0] + [now]
+            if len(self._dup_hits) >= 3:
+                self.duplicate_seen = now
             return
         if not p_id:
             return
@@ -86,6 +91,8 @@ class NetworkManager:
             self.other_players.pop(p_id, None)
             return
 
+        jumped = bool(data.get("jump"))
+        sk = data.get("sk")
         if p_id not in self.other_players:
             self.other_players[p_id] = {
                 "current_x": data.get("x"), "current_y": data.get("y"),
@@ -94,9 +101,16 @@ class NetworkManager:
                 "role": data.get("role", "villager"),
                 "scene": data.get("scene", "village"),
                 "ghost": bool(data.get("ghost", False)),
+                "skins": sprites.decode_skins(sk),
+                "skins_code": sk or "",
                 "last_update": time.time()
             }
+            if jumped:
+                self.other_players[p_id]["jump_t0"] = time.time()
         else:
+            if sk is not None and sk != self.other_players[p_id].get("skins_code"):
+                self.other_players[p_id]["skins"] = sprites.decode_skins(sk)       # diurai hanya bila berubah
+                self.other_players[p_id]["skins_code"] = sk
             scene = data.get("scene", "village")
             if scene != self.other_players[p_id].get("scene", "village"):
                 # pindah scene (masuk/keluar rumah): langsung lompat, jangan meluncur antar peta
@@ -109,6 +123,8 @@ class NetworkManager:
             self.other_players[p_id]["status"] = data.get("status")
             self.other_players[p_id]["role"] = data.get("role", "villager")
             self.other_players[p_id]["last_update"] = time.time()
+            if jumped and time.time() - self.other_players[p_id].get("jump_t0", 0.0) > 0.6:
+                self.other_players[p_id]["jump_t0"] = time.time()      # animasi lompat di layar kita
 
     def poll_web_incoming(self):
         """Panggil ini SEKALI PER FRAME dari game loop (aman dipanggil di
@@ -139,7 +155,9 @@ class NetworkManager:
         out, self._events = self._events, []
         return out
 
-    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False):
+    def send_position(self, player_id, username, x, y, status, role, scene="village", ghost=False, jump=False,
+                      skins=""):
+        """skins = string ringkas dari sprites.encode_skins (kosong = semua default)."""
         if not self.channel or not self.my_id:
             return
 
@@ -147,15 +165,16 @@ class NetworkManager:
             web_bridge.send_position({
                 "id": player_id, "username": username,
                 "x": x, "y": y, "status": status, "role": role, "scene": scene,
-                "ghost": ghost
+                "ghost": ghost, "jump": 1 if jump else 0, "sk": skins or ""
             })
             return
 
         asyncio.create_task(
-            self._send_position_async(player_id, username, x, y, status, role, scene, ghost)
+            self._send_position_async(player_id, username, x, y, status, role, scene, ghost, jump, skins)
         )
 
-    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False):
+    async def _send_position_async(self, player_id, username, x, y, status, role, scene="village", ghost=False,
+                                   jump=False, skins=""):
         try:
             await self.channel.send_broadcast(
                 "player_move",
@@ -167,7 +186,9 @@ class NetworkManager:
                     "status": status,
                     "role": role,
                     "scene": scene,
-                    "ghost": ghost
+                    "ghost": ghost,
+                    "jump": 1 if jump else 0,
+                    "sk": skins or ""
                 }
             )
         except Exception:

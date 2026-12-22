@@ -1,5 +1,5 @@
 """
-Loader peta TMX (Tiled) khusus CAHIK.
+Loader peta TMX (Tiled) khusus CABHIK.
 
 Kenapa tidak pakai pytmx? Untuk peta Cindaku_Village, pytmx 3.32 meratakan semua
 grup (info Below/Same/Above hilang) dan mengabaikan offset grup/layer -- padahal
@@ -49,6 +49,7 @@ BLEND_ALPHA = 80          # keburaman (0-255) layer bermode campuran seperti 'ov
 STRIP = 4                 # tinggi irisan saat poligon tabrakan diubah jadi kotak (px peta asli)
 SPAWN_LAYERS = ("paths", "paths2")      # layer jalan: tempat pemain muncul bila tidak ada objek "Spawn"
 SPAWN_OBJECT_NAMES = ("spawn", "spawns", "spawnpoint", "spawnpoints")   # (kini: nama apa pun yang mengandung "spawn")
+JUMPABLE_LAYERS = ("pagar", "fence")    # object layer tabrakan yang boleh dilompati (lompatan tinggi), mis. Collision_Pagar
 EXIT_SIZE = (24, 14)      # ukuran area "Exit" bila di Tiled hanya berupa titik (px peta asli)
 _HOUSE_RE = re.compile(r"house[\s_\-]*0*(\d+)", re.I)
 
@@ -160,10 +161,14 @@ class GameMap:
         self.width = self.height = 0    # ukuran dunia (px, setelah scale)
         self.below = self.same = self.above = None
         self.obstacles = []             # list[pygame.Rect], px dunia
+        self.no_jump = set()            # (x,y,w,h) rintangan yang TIDAK boleh dilompati walau tipis (air, pohon, polygon)
         self.path_spawns = []           # titik dari layer jalan (px dunia)
         self.object_spawns = []         # titik dari objectgroup "Spawn" (px dunia)
         self.doors = {}                 # nomor rumah -> [Rect pemicu pintu] (px dunia)
         self.exits = []                 # [Rect] pemicu keluar (peta dalam rumah)
+        self.quest_objects = []         # [(jenis, x, y)] dari object layer "Quest" (px dunia); kosong = pakai quest_points.json
+        self.bonfire_spot = None        # (x, y) kaki api unggun bawaan peta (px dunia); tile-nya TIDAK digambar (diganti api quest)
+        self.tile_marks = {}            # jenis ("water","tree","farm","rock","veg") -> [(x, y)] pusat tile (px dunia)
         self.warnings = []
         self._cells = {}                # key -> set sel (cx, cy) yang ada isinya (hanya same/above)
 
@@ -402,10 +407,15 @@ def _steps(path, scale):
                 surf.blit(img, (x, y), ts.area(idx))
 
     rects_native = []        # tabrakan, px peta asli
+    solid_native = set()     # indeks rects_native yang tidak boleh dilompati (irisan polygon / layer bukan pagar)
     path_cells = []          # (cx, cy) px peta asli
     spawn_native = []
     doors_native = {}        # nomor rumah -> [(x, y, w, h)]
     exits_native = []
+    quest_native = []        # (jenis, x, y) px peta asli
+    fire_cells = []          # tile api unggun bawaan: (x, y, kategori, gid). Kelompok api utama TIDAK digambar
+                             # (diganti api quest); api hiasan lain digambar seperti biasa setelah semua layer.
+    marks_native = {}        # jenis -> [(x, y)] px peta asli
 
     def cat_of(name):
         low = (name or "").strip().lower()
@@ -440,13 +450,25 @@ def _steps(path, scale):
                     # lalu tempelkan transparan (pendekatan "cahaya lembut", mis. bayangan jendela).
                     surf = pygame.Surface((W, H), pygame.SRCALPHA)
                 is_path = name.strip().lower() in SPAWN_LAYERS
+                lname = name.strip().lower()
                 for i, g in enumerate(vals):
                     if not g:
                         continue
                     x, y = (i % lw) * tw + offx, (i // lw) * th + offy
+                    ts = tileset_for(g & GID_MASK)
+                    tsn = ts.name.lower() if ts is not None else ""
+                    if ("bonfire" in tsn or tsn.startswith("fire_")) and blend == "normal":
+                        fire_cells.append((x, y, cat or "below", g))     # api unggun bawaan: diputuskan di akhir
+                        continue
                     draw_gid(surf, g, x, y)
+                    if ts is not None and house is None:
+                        kind = ("water" if (ts.is_water or "river" in lname) else "farm" if tsn == "farm" else
+                                "rock" if tsn == "rocks" else
+                                "tree" if ("trunk" in lname or (lname.startswith("tree") and tsn.startswith("size_"))) else
+                                "veg" if (tsn == "vegetation" and lname.startswith("vegetation")) else None)
+                        if kind:
+                            marks_native.setdefault(kind, []).append((x + tw / 2.0, y + th / 2.0))
                     if is_path:
-                        ts = tileset_for(g & GID_MASK)
                         if ts is not None and not ts.is_water:
                             path_cells.append((x + tw / 2.0, y + th / 2.0))
                 if blend != "normal":
@@ -463,6 +485,7 @@ def _steps(path, scale):
                 is_spawn = "spawn" in name
                 is_doors = name == "doors"
                 is_exit = name == "exit"
+                is_quest = name == "quest"
                 for obj in ch.findall("object"):
                     x, y = _f(obj.get("x")) + gox, _f(obj.get("y")) + goy
                     w, h = _f(obj.get("width")), _f(obj.get("height"))
@@ -473,11 +496,17 @@ def _steps(path, scale):
                         draw_gid(surfaces[cat or "below"], gid_full, round(x), round(y - tile_h))
                     elif is_collision:
                         poly = obj.find("polygon")
+                        n0 = len(rects_native)
                         if poly is not None:
                             pts = [tuple(_f(v) for v in p.split(",")) for p in poly.get("points", "").split()]
                             rects_native.extend(_poly_rects(x, y, pts))
                         elif w > 0 and h > 0:
                             rects_native.append([math.floor(x), math.floor(y), math.ceil(w), math.ceil(h)])
+                        # Lompatan tinggi hanya melewati PAGAR: irisan polygon (air, batang pohon) tampak "tipis"
+                        # padahal bagian dari benda besar, jadi ditandai tidak bisa dilompati.
+                        # Layer tabrakan berjenis (Collision_Bangunan, Collision_Air_Hutan, ...) selain pagar: semuanya padat.
+                        if not any(k in name for k in JUMPABLE_LAYERS) and (poly is not None or name.startswith("collision_")):
+                            solid_native.update(range(n0, len(rects_native)))
                     elif is_doors:
                         hn = _house_no(obj.get("name")) or house
                         if hn is None:
@@ -492,6 +521,9 @@ def _steps(path, scale):
                             w, h = EXIT_SIZE
                             x, y = x - w / 2.0, y - h / 2.0
                         exits_native.append((x, y, w, h))
+                    elif is_quest:
+                        quest_native.append(((obj.get("name") or obj.get("type") or obj.get("class") or "").strip().lower(),
+                                             x + w / 2.0, y + h / 2.0))
                     elif is_spawn or "spawn" in (obj.get("name") or "").lower():
                         spawn_native.append((x + w / 2.0, y + h / 2.0))
                 yield
@@ -499,6 +531,32 @@ def _steps(path, scale):
             # imagelayer & lainnya: diabaikan (biasanya hanya gambar referensi)
 
     yield from walk(root, 0.0, 0.0, None)
+
+    # ---- api unggun bawaan: kelompok yang paling dekat ke tengah peta = api quest (tidak digambar);
+    #      kelompok lain (api hiasan, mis. di kandang) digambar seperti tile biasa.
+    main_fire = []
+    if fire_cells:
+        left, groups = list(fire_cells), []
+        while left:
+            grp, stack = [], [left.pop()]
+            while stack:
+                c = stack.pop()
+                grp.append(c)
+                near = [o for o in left if abs(o[0] - c[0]) <= tw and abs(o[1] - c[1]) <= th]
+                for o in near:
+                    left.remove(o)
+                stack += near
+            groups.append(grp)
+
+        def dist_center(grp):
+            gx = sum(c[0] for c in grp) / len(grp)
+            gy = sum(c[1] for c in grp) / len(grp)
+            return (gx - W / 2.0) ** 2 + (gy - H / 2.0) ** 2
+        groups.sort(key=dist_center)
+        main_fire = groups[0]
+        for grp in groups[1:]:
+            for x, y, cat_key, g in grp:
+                draw_gid(surfaces[cat_key], g, x, y)
 
     # ---- hasil akhir: scale + convert
     gm.scale = scale
@@ -520,10 +578,12 @@ def _steps(path, scale):
     yield
 
     gm.obstacles = []
-    for x, y, w, h in rects_native:
+    for i, (x, y, w, h) in enumerate(rects_native):
         left, top = math.floor(x * scale), math.floor(y * scale)
-        gm.obstacles.append(pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left),
-                                        max(1, math.ceil((y + h) * scale) - top)))
+        r = pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left), max(1, math.ceil((y + h) * scale) - top))
+        gm.obstacles.append(r)
+        if i in solid_native:
+            gm.no_jump.add(tuple(r))
     gm.path_spawns = [(cx * scale, cy * scale) for cx, cy in path_cells]
     gm.object_spawns = [(sx * scale, sy * scale) for sx, sy in spawn_native]
 
@@ -533,6 +593,12 @@ def _steps(path, scale):
         return pygame.Rect(left, top, max(1, math.ceil((x + w) * scale) - left), max(1, math.ceil((y + h) * scale) - top))
     gm.doors = {n: [_scaled(r) for r in rs] for n, rs in sorted(doors_native.items())}
     gm.exits = [_scaled(r) for r in exits_native]
+    if main_fire:        # kaki api = tengah bawah blok tile api
+        fx = sum(c[0] for c in main_fire) / len(main_fire) + tw / 2.0
+        fy = max(c[1] for c in main_fire) + th
+        gm.bonfire_spot = (fx * scale, (fy - 4) * scale)
+    gm.tile_marks = {k: [(x * scale, y * scale) for x, y in v] for k, v in marks_native.items()}
+    gm.quest_objects = [(k, qx * scale, qy * scale) for k, qx, qy in quest_native if k]
 
     web_bridge.log(f"Peta dimuat: {gm.cols}x{gm.rows} tile @ {tw}px, skala {scale} -> {gm.width}x{gm.height}px, "
                    f"{len(gm.obstacles)} kotak tabrakan, {len(gm.path_spawns)} titik jalan, "

@@ -34,6 +34,17 @@ async def custom_site():
     appdir = Path(f"/data/data/{bundle}") # /data/data/{{cookiecutter.archive}}
     appdir.mkdir()
 
+    # CABHIK anti-cache: tunggu revalidasi paket game di <head> selesai (maks ~30 dtk), supaya yang dibuka
+    # di bawah adalah versi terbaru dari server, bukan salinan lama di cache browser.
+    for _ in range(320):
+        try:
+            ready = platform.window.CABHIK_PKG_READY
+        except Exception:
+            break
+        if ready is None or str(ready).lower() not in ("false", "0"):
+            break
+        await asyncio.sleep(.1)
+
     # unpack filesystem from compressed archive into work dir
     if platform.window.location.host.find('.itch.zone')>0:
         import zipfile
@@ -56,7 +67,7 @@ async def custom_site():
 
     main = appdir / "assets" / "main.py"
 
-    # CAHIK: Buka status UME langsung agar Chrome tidak macet di infinite loop
+    # CABHIK: Buka status UME langsung agar Chrome tidak macet di infinite loop
     try:
         platform.window.MM.UME = True
     except Exception:
@@ -75,7 +86,7 @@ async def custom_site():
     platform.window.infobox.style.display = "none"
     platform.window.config.gui_divider = 1
     platform.window.window_resize()
-    print("cahik.tmpl: done")
+    print("cabhik.tmpl: done")
 
     shell.interactive()
 
@@ -145,11 +156,11 @@ function show_infobox() {
 
 </script>
 
-    <!-- ===== CAHIK: pelacak unduhan untuk bar loading (hanya MEMBACA salinan data, tidak mengubah unduhan) ===== -->
+    <!-- ===== CABHIK: pelacak unduhan untuk bar loading (hanya MEMBACA salinan data, tidak mengubah unduhan) ===== -->
     <script>
     (function () {
         var MIN_BYTES = 200000;                    // abaikan file kecil
-        var st = window.__cahikDl = { reqs: {}, n: 0 };
+        var st = window.__cabhikDl = { reqs: {}, n: 0 };
 
         function track(id, loaded, total, exact) {
             var r = st.reqs[id] || (st.reqs[id] = { loaded: 0, total: 0, exact: true, done: false });
@@ -229,23 +240,49 @@ function show_infobox() {
         };
     })();
     </script>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
     <title>{{cookiecutter.title}}</title>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="viewport" content="height=device-height, initial-scale=1.0">
+    <!-- CABHIK: satu viewport saja (sebelumnya ada dua dan yang kedua menimpa yang pertama) + cegah zoom/scroll di HP -->
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0a0a0a">
+    <link rel="manifest" href="manifest.webmanifest">
     <meta name="apple-mobile-web-app-capable" content="yes"/>
 
     <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
 
-    <!-- ===== CAHIK: font & style login/signup ===== -->
+    <!-- ===== CABHIK: font & style login/signup ===== -->
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Quicksand:wght@400;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+    <!-- ===== CABHIK: anti-cache otomatis (pemain tidak perlu hapus cache setelah update) =====
+         * css/js kecil dimuat dengan ?v=<waktu> -> selalu versi terbaru
+         * paket game (.tar.gz, ~2 MB) DIREVALIDASI ke server (cache:'no-cache'): bila tidak berubah server
+           menjawab 304 tanpa mengirim ulang isinya; bila berubah, versi baru diunduh sekali dan cache diganti.
+           custom_site() (Python di atas) menunggu CABHIK_PKG_READY sebelum membuka paket.
+         * index.html ikut direvalidasi di latar supaya kunjungan berikutnya memakai halaman terbaru.
+         Semua bagian aman-gagal: bila error, halaman tetap jalan seperti biasa. -->
+    <script>
+    (function () {
+        var t = String(Date.now());
+        window.CABHIK_LOAD_T = t;
+        window.CABHIK_PKG_READY = false;
+        function done() { window.CABHIK_PKG_READY = true; }
+        try {
+            var pkg = (location.host.indexOf('.itch.zone') > 0 ? '{{cookiecutter.archive}}.apk' : '{{cookiecutter.archive}}.tar.gz');
+            fetch(pkg, { cache: 'no-cache' })
+                .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+                .then(done, done);
+            setTimeout(done, 30000);                       // jaringan macet: jangan tahan game selamanya
+        } catch (e) { done(); }
+        try { fetch(location.href.split('#')[0], { cache: 'no-cache' }).catch(function () { }); } catch (e) { }
+        document.write('<link rel="stylesheet" href="css/style.css?v=' + t + '">');
+    })();
+    </script>
+    <noscript><link rel="stylesheet" href="css/style.css"></noscript>
     <style>
-        #cahik-auth-overlay {
+        #cabhik-auth-overlay {
             position: fixed;
             inset: 0;
             z-index: 9999;
@@ -255,7 +292,7 @@ function show_infobox() {
             background: radial-gradient(circle at center, #2a1111 0%, #0a0a0a 100%);
         }
     </style>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
     <style>
         /* ===== LAYOUT FULLSCREEN (kompatibel dengan pygbag canvas management) ===== */
@@ -278,6 +315,28 @@ function show_infobox() {
             font-family: arial;
             /* Pastikan body menjadi positioning context */
             position: relative;
+        }
+
+        /* CABHIK: kontrol sentuh -- cegah scroll/zoom/seleksi saat menggeser joystick */
+        html, body, canvas.emscripten {
+            touch-action: none;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+            overscroll-behavior: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* CABHIK: HP dalam posisi portrait -> minta diputar ke landscape */
+        #cabhik-rotate { display: none; }
+        /* di dalam iframe, orientasi mengikuti bentuk iframe (bukan HP) -> jangan paksa overlay putar */
+        html.in-frame #cabhik-rotate { display: none !important; }
+        @media (orientation: portrait) and (pointer: coarse) {
+            #cabhik-rotate {
+                display: flex; position: fixed; inset: 0; z-index: 2147483000;
+                align-items: center; justify-content: center; text-align: center; padding: 24px;
+                background: #0a0a0a; color: #e8c872; font: 600 20px/1.5 'Quicksand', sans-serif;
+            }
         }
 
         /* Canvas pygame: isi seluruh body, biarkan pygbag yg atur ukurannya */
@@ -330,7 +389,7 @@ function show_infobox() {
         }
 
         #infobox {
-            display: none !important;   /* CAHIK: diganti bar loading di bawah layar (#cahik-loadbar) */
+            display: none !important;   /* CABHIK: diganti bar loading di bawah layar (#cabhik-loadbar) */
             position: fixed;
             background: rgba(70, 10, 10, 0.93);
             color: #f7e6c4;
@@ -345,8 +404,8 @@ function show_infobox() {
             user-select: none;
         }
 
-        /* ===== CAHIK: bar loading di bawah layar ===== */
-        #cahik-loadbar {
+        /* ===== CABHIK: bar loading di bawah layar ===== */
+        #cabhik-loadbar {
             position: fixed;
             left: 0; right: 0; bottom: 0;
             z-index: 2147483000;
@@ -359,19 +418,20 @@ function show_infobox() {
             transition: opacity .6s ease;
             pointer-events: none;
         }
-        #cahik-loadbar.lb-done { opacity: 0; }
-        #cahik-loadbar .lb-text { font-size: 14px; font-weight: 600; margin-bottom: 6px; letter-spacing: .3px; }
-        #cahik-loadbar .lb-track {
+        #cabhik-loadbar.lb-done { opacity: 0; }
+        @media (max-height: 560px) { #cabhik-loadbar { padding: 4px 16px 6px; } #cabhik-loadbar .lb-text { font-size: 12px; margin-bottom: 3px; } }
+        #cabhik-loadbar .lb-text { font-size: 14px; font-weight: 600; margin-bottom: 6px; letter-spacing: .3px; }
+        #cabhik-loadbar .lb-track {
             height: 10px; border-radius: 5px; overflow: hidden;
             background: #2a1a12; border: 1px solid #5a3a1a;
             max-width: 720px; margin: 0 auto;
         }
-        #cahik-loadbar .lb-fill {
+        #cabhik-loadbar .lb-fill {
             height: 100%; width: 0%;
             background: linear-gradient(90deg, #8a5a1c, #c9933b, #e8c46a);
             transition: width .25s ease;
         }
-        #cahik-loadbar.lb-wait .lb-fill {
+        #cabhik-loadbar.lb-wait .lb-fill {
             width: 35%;
             animation: lb-slide 1.2s ease-in-out infinite alternate;
         }
@@ -416,10 +476,10 @@ function show_infobox() {
 
 <body>
 
-    <!-- ===== CAHIK: overlay login/signup, tertutup otomatis setelah login ===== -->
-    <div id="cahik-auth-overlay">
+    <!-- ===== CABHIK: overlay login/signup, tertutup otomatis setelah login ===== -->
+    <div id="cabhik-auth-overlay">
         <div class="gapura-container">
-            <h1 class="judul-game">CAHIK</h1>
+            <h1 class="judul-game">CABHIK</h1>
             <p class="sub-judul">Cindaku: Arena Hantu &amp; Intrik Kampung</p>
 
             <div class="tab-menu">
@@ -429,8 +489,8 @@ function show_infobox() {
 
             <div id="form-login" class="form-section aktif">
                 <div class="form-grup">
-                    <label>Email Pejalan Malam</label>
-                    <input type="email" id="log-email" placeholder="Masukkan email anda">
+                    <label>Nama atau Email Pejalan Malam</label>
+                    <input type="text" id="log-email" placeholder="Nama atau email" autocapitalize="none" autocomplete="username">
                 </div>
                 <div class="form-grup">
                     <label>Mantra Sandi</label>
@@ -462,14 +522,14 @@ function show_infobox() {
             <div id="notifikasi" class="pesan-notif"></div>
         </div>
     </div>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
-    <!-- ===== CAHIK: bar loading di bawah layar (ditutup otomatis saat game siap) ===== -->
-    <div id="cahik-loadbar" class="lb-wait">
+    <!-- ===== CABHIK: bar loading di bawah layar (ditutup otomatis saat game siap) ===== -->
+    <div id="cabhik-loadbar" class="lb-wait">
         <div class="lb-text" id="lb-text">Menyiapkan game...</div>
         <div class="lb-track"><div class="lb-fill" id="lb-fill"></div></div>
     </div>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
     <div id="transfer" align=center>
         <div class="emscripten" id="status">Downloading...</div>
@@ -493,6 +553,7 @@ height="720px"
     <div id="infobox">Loading, please wait ...</div>
 
     <div id=html></div>
+    <div id="cabhik-rotate">Putar HP ke mode landscape (mendatar) untuk bermain CABHIK</div>
 
     <div id=crt class=bottomright >
         <div id="system" hidden>
@@ -592,27 +653,33 @@ frameborder="1"
 
     </script>
 
-    <!-- ===== CAHIK: Supabase + jembatan JS<->Python ===== -->
+    <!-- ===== CABHIK: Supabase + jembatan JS<->Python ===== -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="js/auth.js"></script>
-    <script src="js/game_bridge.js"></script>
     <script>
-        // CAHIK: Buka MM.UME pada interaksi user pertama di browser (Chrome/Edge/Firefox)
-        function unlockCahikMedia() {
+        // CABHIK anti-cache: ?v=<waktu muat> (lihat <head>); urutan tetap: auth.js lalu game_bridge.js
+        (function () {
+            var v = window.CABHIK_LOAD_T || String(Date.now());
+            document.write('<script src="js/auth.js?v=' + v + '"><\/script>');
+            document.write('<script src="js/game_bridge.js?v=' + v + '"><\/script>');
+        })();
+    </script>
+    <script>
+        // CABHIK: Buka MM.UME pada interaksi user pertama di browser (Chrome/Edge/Firefox)
+        function unlockCabhikMedia() {
             if (window.MM) {
                 window.MM.UME = true;
             }
         }
         ['click', 'pointerdown', 'keydown', 'touchstart'].forEach(function(evt) {
-            window.addEventListener(evt, unlockCahikMedia, { capture: true, passive: true });
+            window.addEventListener(evt, unlockCabhikMedia, { capture: true, passive: true });
         });
     </script>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
-    <!-- ===== CAHIK: logika bar loading ===== -->
+    <!-- ===== CABHIK: logika bar loading ===== -->
     <script>
     (function () {
-        var bar = document.getElementById('cahik-loadbar');
+        var bar = document.getElementById('cabhik-loadbar');
         var txt = document.getElementById('lb-text');
         var fill = document.getElementById('lb-fill');
         var infobox = document.getElementById('infobox');
@@ -642,7 +709,7 @@ frameborder="1"
             if (infobox && infobox.style.display === 'none') { finish(); return; }
 
             var msg = infobox ? (infobox.innerText || '').trim() : '';
-            var s = window.__cahikDl ? window.__cahikDl.summary() : { wait: true };
+            var s = window.__cabhikDl ? window.__cabhikDl.summary() : { wait: true };
             if (/^Memasang/.test(msg)) {
                 setBar(99, msg, true);                                  // tahap memasang modul
             } else if (s && !s.wait) {
@@ -658,7 +725,7 @@ frameborder="1"
         tick();
     })();
     </script>
-    <!-- ===== /CAHIK ===== -->
+    <!-- ===== /CABHIK ===== -->
 
 </body>
 </html>

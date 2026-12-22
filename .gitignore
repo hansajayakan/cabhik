@@ -5,6 +5,12 @@ __pycache__/
 build/
 *.apk
 *.tar.gz
+*.zip
 .env
 .vscode/
 .idea/
+# sumber aset mentah (paket tileset lengkap, file .aseprite, peta asli dari Tiled): tidak ikut build/repo
+assets_src/
+
+# gambar cek tools/gen_collisions.py
+tools/_collisions_*.png

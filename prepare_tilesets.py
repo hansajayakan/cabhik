@@ -4,7 +4,7 @@ Salin 12 file PNG tileset yang dipakai Cindaku_Village.tmx dari folder
 
 Pakai:
     python prepare_tilesets.py "C:/path/ke/Pixel Crawler - Free Pack"
-(jalankan dari folder proyek CAHIK). Folder "Pixel Crawler - Free Pack" TIDAK perlu
+(jalankan dari folder proyek CABHIK). Folder "Pixel Crawler - Free Pack" TIDAK perlu
 disalin utuh -- hanya 12 PNG ini yang dibutuhkan game (dan ikut ke-upload ke web).
 """
 import os
