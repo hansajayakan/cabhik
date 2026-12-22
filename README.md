@@ -2,6 +2,27 @@
 
 Game Werewolf RPG 2D top-down (Pygame + Supabase Realtime), jalan di desktop dan di browser (pygbag), termasuk HP.
 
+## Menjalankan di laptop
+Butuh Python 3 (diuji dengan Python 3.14 di Windows) dan koneksi internet (login dan multiplayer memakai Supabase).
+Buka terminal di folder `CABHIK`, lalu siapkan sekali saja:
+```
+python -m venv env
+env\Scripts\activate
+pip install -r requirements.txt
+```
+Di macOS/Linux, ganti baris kedua dengan `source env/bin/activate`.
+
+**Versi browser (untuk bermain bersama):**
+```
+python -m pygbag --template templates/cabhik.tmpl .
+```
+Tunggu sampai server berjalan, lalu buka `http://localhost:8000` di Chrome.
+
+**Versi desktop (untuk melihat tampilan dan menu):** `python main.py`.
+Lobby di versi desktop hanya simulasi di satu komputer, jadi tidak bisa bermain dengan laptop lain. Shop dan teman juga hanya aktif di versi browser.
+
+Permainan baru bisa dimulai dengan **minimal 6 pemain**. Untuk mencoba dengan lebih sedikit pemain, ubah `TEST_MODE` menjadi `True` di `core/roles.py`.
+
 ## Kontrol
 | Aksi | PC | HP |
 |---|---|---|
